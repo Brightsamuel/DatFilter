@@ -1,0 +1,29 @@
+STAFF BIO-DATA FORM
+
+SECTION A: PERSONAL DETAILS
+Surname: OKONKWO                 Other Names: Adaeze Chioma
+Date of Birth: 14/02/1991        Sex: Female
+Marital Status: Married          Religion: Christianity
+State of Origin: Anambra         Nationality: Nigerian
+Residential Address: 12 Palm Grove Close, Ikeja, Lagos
+Phone Number: 0800 555 0101
+E-mail: adaeze.okonkwo@example.com
+Occupation: Accountant
+Father's Name: Emeka Okonkwo
+Place of Birth: Onitsha
+
+SECTION B: NEXT OF KIN
+Name: Chidi Okonkwo
+Relationship: Husband
+Phone: 0800 555 0102
+Address: 12 Palm Grove Close, Ikeja, Lagos
+
+SECTION C: REFEREES
+1. Name: Dr. Bola Adeyemi
+   Phone: 0800 555 0103
+   Email: bola.adeyemi@example.com
+2. Name: Mrs. Funke Ojo
+   Phone: 0800 555 0104
+
+Declaration: I certify that the information above is correct.
+Signature: ________________      Date: 03/12/2026

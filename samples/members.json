@@ -1,0 +1,68 @@
+{
+  "source": "Members API export",
+  "exportedAt": "2026-12-01T09:00:00Z",
+  "data": {
+    "members": [
+      {
+        "id": 101,
+        "name": {
+          "title": "Mr",
+          "first": "Kwame",
+          "last": "Mensah"
+        },
+        "contact": {
+          "email": "kwame.mensah@example.com",
+          "phone": "+233 20 555 0131"
+        },
+        "dob": {
+          "date": "1987-04-18",
+          "age": 39
+        },
+        "gender": "male",
+        "nationality": "Ghanaian",
+        "address": {
+          "street": "14 Ring Road",
+          "city": "Accra",
+          "country": "Ghana"
+        },
+        "nextOfKin": {
+          "name": "Efua Mensah",
+          "relationship": "Spouse",
+          "phone": "+233 20 555 0132"
+        },
+        "employer": {
+          "name": "Harbour Freight Co.",
+          "phone": "+233 30 555 0100"
+        }
+      },
+      {
+        "id": 102,
+        "name": {
+          "title": "Ms",
+          "first": "Zainab",
+          "last": "Yusuf"
+        },
+        "contact": {
+          "email": "zainab.yusuf@example.com",
+          "phone": "0800 555 0133"
+        },
+        "dob": {
+          "date": "1996-09-02",
+          "age": 30
+        },
+        "gender": "female",
+        "nationality": "Nigerian",
+        "address": {
+          "street": "3 Ahmadu Bello Way",
+          "city": "Kaduna",
+          "country": "Nigeria"
+        },
+        "nextOfKin": {
+          "name": "Hassan Yusuf",
+          "relationship": "Brother",
+          "phone": "0800 555 0134"
+        }
+      }
+    ]
+  }
+}

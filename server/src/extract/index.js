@@ -1,0 +1,110 @@
+// Runs one extraction request: read every input into documents, extract
+// records from each document, and report what happened per document.
+
+import { aiAvailable } from '../config.js';
+import { resolveFields } from '../fields/index.js';
+import { readFile, readPastedText } from '../sources/index.js';
+import { readUrl } from '../sources/url.js';
+import { buildLabelMatcher } from './rules/labels.js';
+import { extractWithRules } from './rules/index.js';
+
+const PREVIEW_CHARS = 300;
+
+function preview(doc) {
+  if (doc.kind === 'text') return doc.text.slice(0, PREVIEW_CHARS);
+  if (doc.kind === 'table') return doc.table.rows.slice(0, 4).map((row) => row.join(' | ')).join('\n').slice(0, PREVIEW_CHARS);
+  return '';
+}
+
+/** What the browser gets back about a document (not its whole content). */
+function publicDocument(doc) {
+  return {
+    id: doc.id,
+    name: doc.name,
+    sourceType: doc.sourceType,
+    url: doc.url ?? null,
+    kind: doc.kind,
+    status: doc.status,
+    message: doc.message ?? null,
+    note: doc.note ?? null,
+    recordCount: doc.recordCount ?? 0,
+    preview: doc.status === 'ok' ? preview(doc) : '',
+  };
+}
+
+/**
+ * @param {object} request
+ * @param {{ name: string, mimetype: string, buffer: Buffer }[]} request.files
+ * @param {string} request.text pasted text
+ * @param {string[]} request.urls
+ * @param {string[]} request.fields selected field keys
+ * @param {object[]} request.customFields
+ * @param {{ mode: 'rules'|'ai', recordMode: 'auto'|'single', dateOrder: 'DMY'|'MDY' }} request.options
+ * @param {object} [deps] injectable helpers for tests: { today, fetch, aiClient }
+ */
+export async function runExtraction(request, deps = {}) {
+  const started = Date.now();
+  const warnings = [];
+  const { files = [], text = '', urls = [], fields, customFields = [], options } = request;
+
+  const resolved = resolveFields(fields, customFields, warnings);
+  const ctx = {
+    ...resolved,
+    patternFields: resolved.all.filter((f) => f.patterns?.length),
+    matcher: buildLabelMatcher(resolved.all, warnings),
+    recordMode: options.recordMode,
+    dateOrder: options.dateOrder,
+    today: deps.today ?? new Date(),
+    warnings,
+    deps,
+  };
+
+  // 1. Read every input into documents. Links are downloaded side by side.
+  const documents = [];
+  for (const file of files) documents.push(...(await readFile(file, ctx)));
+  for (const fetched of await Promise.all(urls.map((url) => readUrl(url, ctx)))) documents.push(...fetched);
+  if (text.trim()) documents.push(...(await readPastedText(text, ctx)));
+  documents.forEach((doc, i) => {
+    doc.id = `d${i + 1}`;
+  });
+
+  // Images and scanned PDFs have no text: only AI mode can read them.
+  for (const doc of documents) {
+    if (doc.status === 'ok' && doc.kind === 'visual' && options.mode !== 'ai') {
+      doc.status = 'needs-ai';
+      doc.message = aiAvailable()
+        ? 'Only AI mode can read images and scans. Switch to AI mode and run again.'
+        : 'Only AI mode can read images and scans, and it isn’t set up (see the README).';
+    }
+  }
+
+  // 2. Extract records from each readable document.
+  const records = [];
+  for (const doc of documents) {
+    if (doc.status !== 'ok') continue;
+    try {
+      const found = extractWithRules(doc, ctx);
+      found.forEach((record, i) => {
+        record.id = `${doc.id}-r${i + 1}`;
+      });
+      doc.recordCount = found.length;
+      records.push(...found);
+    } catch (error) {
+      doc.status = 'error';
+      doc.message = `Extraction failed: ${error.message}`;
+      console.error(error);
+    }
+  }
+
+  return {
+    documents: documents.map(publicDocument),
+    records,
+    warnings: [...new Set(warnings)],
+    stats: {
+      ms: Date.now() - started,
+      mode: options.mode,
+      documents: documents.length,
+      records: records.length,
+    },
+  };
+}

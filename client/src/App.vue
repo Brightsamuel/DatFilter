@@ -1,0 +1,156 @@
+<script setup>
+// The page: inputs on the left (sources, fields, options, run), results on the right.
+import { computed, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
+import AppCard from './components/AppCard.vue';
+import ExtractionOptions from './components/ExtractionOptions.vue';
+import FieldSelector from './components/FieldSelector.vue';
+import ResultsTable from './components/ResultsTable.vue';
+import ResultsToolbar from './components/ResultsToolbar.vue';
+import SourceInput from './components/SourceInput.vue';
+import { useExtractionStore } from './stores/extraction.js';
+import { useMetaStore } from './stores/meta.js';
+import { formatDuration, plural } from './utils/format.js';
+
+const meta = useMetaStore();
+const extraction = useExtractionStore();
+
+/** Ctrl+Enter (⌘+Enter on a Mac) runs the extraction from anywhere on the page. */
+function onShortcut(event) {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
+  event.preventDefault();
+  extraction.run();
+}
+
+// Lifecycle hooks: run code when the component appears on the page and when it goes away.
+onMounted(() => {
+  meta.load();
+  window.addEventListener('keydown', onShortcut);
+});
+onUnmounted(() => window.removeEventListener('keydown', onShortcut));
+
+const summary = computed(() => {
+  if (!extraction.stats) return '';
+  const people = plural(extraction.records.length, 'person', 'people');
+  const documents = plural(extraction.documents.length, 'document');
+  return `Found ${people} in ${documents} · ${formatDuration(extraction.stats.ms)}`;
+});
+const problemDocuments = computed(() => extraction.documents.filter((d) => d.status !== 'ok'));
+
+/** Read aloud by screen readers when it changes (see the live region in the template). */
+const announcement = computed(() => {
+  if (extraction.status === 'running') return 'Reading your documents…';
+  if (extraction.status === 'done') return summary.value;
+  return '';
+});
+
+// On narrow screens the results are below everything else: bring them into view
+// when a run finishes. flush: 'post' waits until Vue has updated the page.
+const resultsColumn = useTemplateRef('resultsColumn');
+watch(
+  () => extraction.status,
+  (status) => {
+    const column = resultsColumn.value;
+    if ((status === 'done' || status === 'error') && column && column.getBoundingClientRect().top > window.innerHeight) {
+      column.scrollIntoView({ block: 'start' });
+    }
+  },
+  { flush: 'post' },
+);
+</script>
+
+<template>
+  <header class="app-header">
+    <h1 class="app-header__title">DatFilter</h1>
+    <p class="muted">Pull names, emails, phone numbers and more out of any document.</p>
+  </header>
+
+  <p class="visually-hidden" aria-live="polite">{{ announcement }}</p>
+
+  <div v-if="meta.status === 'error'" class="notice notice--error app-banner" role="alert">
+    <span>{{ meta.error }}</span>
+    <button type="button" class="button" @click="meta.load()">Try again</button>
+  </div>
+
+  <main class="layout">
+    <div class="layout__inputs">
+      <AppCard :step="1" title="Sources">
+        <template #actions>
+          <button v-if="extraction.inputCount" type="button" class="button button--quiet" @click="extraction.clearInputs()">
+            Clear all
+          </button>
+        </template>
+        <SourceInput />
+      </AppCard>
+
+      <AppCard :step="2" title="Fields">
+        <FieldSelector />
+      </AppCard>
+
+      <AppCard :step="3" title="Options">
+        <ExtractionOptions
+          v-model:mode="extraction.options.mode"
+          v-model:record-mode="extraction.options.recordMode"
+          v-model:date-order="extraction.options.dateOrder"
+          :ai="meta.ai"
+        />
+      </AppCard>
+
+      <div class="run-bar">
+        <button v-if="extraction.status === 'running'" type="button" class="button button--large" @click="extraction.cancel()">
+          Cancel
+        </button>
+        <button
+          v-else
+          type="button"
+          class="button button--primary button--large"
+          :disabled="!extraction.canRun"
+          @click="extraction.run()"
+        >
+          Extract bio data
+        </button>
+        <p class="muted small" aria-live="polite">
+          {{ extraction.blocker || 'Tip: Ctrl+Enter runs it from anywhere.' }}
+        </p>
+      </div>
+    </div>
+
+    <div ref="resultsColumn" class="layout__results">
+      <AppCard title="Results">
+        <div v-if="extraction.status === 'running'" class="placeholder">
+          <span class="spinner" aria-hidden="true" />
+          Reading your documents…
+        </div>
+
+        <div v-else-if="extraction.status === 'error'" class="notice notice--error" role="alert">
+          {{ extraction.error }}
+        </div>
+
+        <div v-else-if="!extraction.result" class="placeholder">
+          <p>Add some sources, choose your fields, then press <strong>Extract bio data</strong>.</p>
+          <p class="muted small">
+            Want something to try? Run <code>npm run samples</code> and add the files from the <code>samples</code> folder.
+          </p>
+        </div>
+
+        <template v-else>
+          <p class="results-summary">{{ summary }}</p>
+
+          <ul v-if="problemDocuments.length" class="notice notice--warning">
+            <li v-for="doc in problemDocuments" :key="doc.id">
+              <strong>{{ doc.name }}</strong>: {{ doc.message }}
+            </li>
+          </ul>
+          <ul v-if="extraction.warnings.length" class="notice notice--info">
+            <li v-for="warning in extraction.warnings" :key="warning">{{ warning }}</li>
+          </ul>
+
+          <template v-if="extraction.records.length">
+            <ResultsToolbar />
+            <ResultsTable />
+          </template>
+          <p v-else class="placeholder">No people found. Try more fields, or check the messages above.</p>
+        </template>
+      </AppCard>
+    </div>
+  </main>
+</template>

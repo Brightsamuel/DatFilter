@@ -1,0 +1,256 @@
+# DatFilter: implementation plan
+
+## Progress
+- [x] **0. Setup**: plan saved, dependencies installed, library APIs confirmed
+- [x] **1. Server core**: fields, dates/normalizers, text extraction, API
+- [x] **2. Tables**: CSV, Excel, JSON
+- [x] **3. Remaining sources**: PDF, Word, HTML, images, URLs, fallback, samples
+- [x] **4. Vue I**: inputs, field selector, options, stores *(stop: Vue explainer)*
+- [ ] **5. Vue II**: results table, column order, download/export/print *(a stop after each step)*
+  - [x] 5.1 The table: sort, search, ★ filter, merging duplicates, confidence, pages
+  - [ ] 5.2 Column order: drag a heading, or the Columns panel
+  - [ ] 5.3 Download (CSV, Excel, JSON), copy, print
+  - [ ] 5.4 Documents read, "run again" hint, finishing touches
+- [ ] **6. AI mode** *(stop: short explainer)*
+- [ ] **7. README, polish, full verification**
+
+**Changes since the plan was approved**
+- Excel: npm 12 refuses packages installed from URLs (`EALLOWREMOTE`), so SheetJS's CDN build can't be used. The app uses **read-excel-file** instead (maintained, on the npm registry). It reads `.xlsx` only. Old `.xls` and `.ods` files get a clear "save as .xlsx or .csv" message. Test fixtures use its companion **write-excel-file**.
+- Tables, details settled while building:
+  - Title rows above the header ("Staff list 2024") are skipped, and a header row repeated further down is ignored.
+  - A two-column (or four-column) "Label | Value" sheet is read as a form, like text.
+  - Dates and ages are guessed from a column's content only in tables without a header. Under an unknown header ("Joined", "Score") they're more likely other dates and numbers.
+  - Columns with a known non-field header ("Remarks", "Company", "Account Number") or about someone else ("Referee", "Father's Name") aren't scanned for emails and phones.
+  - Next-of-kin words steer a header: "Emergency Contact Phone" is the next of kin's phone, while "Next of Kin Address" isn't a collected field.
+  - Nested JSON keys become readable column headers ("contact › email", "nextOfKin › phone"). Address objects are joined into one line.
+  - "One person per document" mode applies to text and form-style sheets. A list table always gives one person per row.
+- Other sources, details settled while building:
+  - PDF: values typed into **fillable PDF forms** are read too (they aren't part of the page text). A page counts as scanned only when it has almost no text and images cover most of it; a PDF with no text at all goes to AI mode.
+  - Web pages and Word: `mailto:` and `tel:` links keep the address or number their text hides; hidden elements, scripts and styles are skipped.
+  - Links: besides blocking private addresses written in the link, every redirect is checked again before it is followed.
+  - An unlabelled organisation mailbox (info@, support@, no-reply@…) gets low confidence: it stays next to a name but never becomes a person on its own (page footers).
+  - Word-type fields (nationality, state of origin, occupation, relationship, religion, gender, marital status) refuse values that are emails or numbers, which catches values that landed in the wrong column.
+  - A record's location is just "row 5": its source name already says which file and sheet ("contacts.xlsx › Members").
+- Content beats names (found by testing pasted JSON, which only gave emails):
+  - JSON, `.docx` and `.xlsx` are recognised by their content too, like PDF, HTML and images already were. A file without an extension, or JSON saved as `.txt`, is read by what it holds.
+  - Text whose first lines all split into the same number of cells (comma, tab, `;` or `|`) is *probably* a table. That guess scores 1.5: it beats a vague MIME type but not an extension, so `notes.txt` stays text. Cells written as "Label: value" keep it text.
+  - Pasted text goes through the same recognition (JSON, CSV/TSV, a web page's source only), so pasted JSON, JSON Lines, list items copied without their brackets, and spreadsheet cells become tables.
+  - The document's note says when its content decided ("Recognised from its content as JSON.").
+- Vue client, details settled while building:
+  - AI mode remembered from an earlier visit falls back to rules when the server has no API key.
+  - Ctrl+Enter (⌘+Enter on a Mac) runs the extraction from anywhere on the page.
+  - On wide screens the results stay in view beside the inputs; on narrow screens the page scrolls to them when a run finishes.
+  - Status messages are announced to screen readers through live regions that are always on the page.
+- Phase 5, agreed on 4 Dec 2026 (the detailed plan is in the phase 5 plan file):
+  - It grew: the **column order** can be changed (it is the order of the selected fields, so it is remembered), and results can be **downloaded** (CSV, Excel, JSON), **copied** and **printed**.
+  - Downloads, copies and print-outs take what the table shows: search and ★ filter applied, columns in your order, every page.
+  - Built in 4 steps, with a stop after each to try it and go through the Vue ideas.
+  - Merging duplicates: same email (any case) or same phone (last 10 digits), unless the names clash; checked group against group, so a record without a name can't chain two people together. On by default; other values found are kept and shown on hover.
+  - The whole pipeline (merge → ★ filter → search → sort → page) lives in `stores/results.js` over pure functions in `utils/records.js`, which have their own tests (`npm test` runs the server and client tests).
+- Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
+  - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
+  - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
+  - Settings saved in the browser now start with `datfilter:v1:`, so field choices made before the rename start fresh once.
+  - Wording about the data itself ("Extract bio data", "Basic bio data", the samples) keeps the words "bio data".
+
+## Context
+A personal learning project to get hands-on with Vue.js. It also serves someone who needs to pull bio data out of assorted material. The app takes data from **any** source: uploaded files of any type, pasted text, or links. It lets the user **choose which fields matter** (built-in or custom) and returns a clean, searchable, exportable table of people.
+
+Data sources are still undecided, so nothing may be biased toward particular formats. Reading a new source should mean adding one small adapter file, and unknown formats should degrade gracefully instead of failing.
+
+Folder: `Documents\project1\DatFilter`, first called `vue` (it started empty apart from three placeholder `package.json` files: root, `server/`, `client/`; nothing installed).
+
+## Decisions (agreed)
+- **JavaScript** (not TypeScript), Vue 3 `<script setup>` Composition API, **Pinia** for shared state, **hand-written CSS** (no UI library).
+- **Rules extractor is the default** (free, offline). An **optional AI extractor** (Claude) ships now but is disabled until `ANTHROPIC_API_KEY` is set in `server/.env`.
+- Built-in fields include **state of origin, religion and next of kin** (17 fields in total, listed below).
+- **Way of working:** server phases 1–3 run back to back, ending with a short summary. Each Vue phase (4, 5, 6) **ends with a stop** where I explain the Vue concepts it introduced, pointing at the exact files and lines, before continuing.
+- The first execution step copies this plan to `PLAN.md` with checkboxes, updated as phases finish.
+
+## Pipeline
+```
+inputs (files · pasted text · URLs)
+  └─▶ source adapters ──▶ Documents { kind: text | table | visual }
+        └─▶ extractor (rules | ai) + selected fields + options ──▶ Records
+              └─▶ browser: merge duplicates → required-field filter → search → sort → export
+```
+- **Server** (Node 24, Express 5): file parsing, URL fetching, extraction. Keeps the API key off the browser and avoids cross-origin limits on fetching URLs.
+- **Browser** (Vue): inputs, field selection, and everything that happens after extraction. Results are instant, and the results pipeline is good practice with `computed`.
+- **Privacy:** files are processed in memory only (multer memory storage), and nothing is written to disk. Results live only in the open tab; only settings and field choices go to localStorage. The server binds to `127.0.0.1`.
+
+## Data contracts (shared by every part)
+- **Document:** `{ id, name, sourceType, kind, text? , table?: { headers, rows, hasHeader, sheet? }, visual?: { mediaType, base64 }, meta }`. One input can yield several documents (Excel sheets; HTML/Word tables plus body text).
+- **Record:** `{ id, documentId, sourceName, location ('row 5' | 'Sheet1, row 5' | 'lines 10–18'), values: { [fieldKey]: { value, confidence: high|medium|low, method: label|column|pattern|nlp|heuristic|derived|ai, snippet } } }`
+- **Field definition** (server `fields/builtins.js`): `{ key, label, group, description, type, aliases[], patterns?[], normalize(raw, ctx), derive?: { from[], compute }, identity? }`. It is serialized to the client without functions or regexes.
+- **Custom field** (from the client): `{ key: 'custom_<slug>', label, keywords[], pattern?, description? }`. The server builds a field definition from it: aliases = label + keywords; the regex is validated, with a length cap and a clear warning if invalid.
+
+## Built-in fields (17)
+| Group | Field | Example labels / column headers it recognises | Notes |
+|---|---|---|---|
+| Identity | Full name | name, full name, names, applicant/candidate/student name | built from first + last if missing; titles (Mr/Mrs/Dr/Engr/Chief…) stripped; ALL CAPS → Title Case |
+| | First name | first name, given name(s), forename, other names | derived from full name (low confidence) |
+| | Last name | last name, surname, family name | derived from full name (low) |
+| Contact | Email | email, e-mail, email address | also found unlabelled |
+| | Phone | phone, mobile, tel, telephone, GSM, WhatsApp, contact number | unlabelled only if it starts with + or 0 and has 10–15 digits; keeps the leading + |
+| | Address | address, home/residential/contact/permanent address | |
+| Personal | Age | age | "32 years old", "aged 32", "32 yrs"; derived from date of birth |
+| | Date of birth | date of birth, DOB, D.O.B, birth date, born | output `YYYY-MM-DD`; day-first/month-first option for ambiguous dates |
+| | Gender | gender, sex | Male / Female canonical, others kept |
+| | Marital status | marital status, civil status | Single / Married / Divorced / Separated / Widowed |
+| | Nationality | nationality, citizenship | |
+| | State of origin | state of origin, home state, origin | |
+| | Religion | religion, faith | Christianity / Islam / Traditional canonical, others kept |
+| Work | Occupation | occupation, profession, job title, position, designation | |
+| Next of kin | Next of kin | next of kin, NOK, next of kin name | |
+| | Next of kin relationship | relationship to next of kin (and plain "Relationship" inside a next-of-kin section) | |
+| | Next of kin phone | next of kin phone/number, NOK phone | |
+
+**Presets:**
+- Basic bio data (the default): full name, email, phone, age
+- Contact details: full name, email, phone, address
+- Full bio-data form: everything except first and last name
+- Everything
+
+## Sources (`server/src/sources/`)
+- **Adapter contract:** `{ id, label, extensions[], mimeTypes[], sniff?(buffer), read(input) → Document[] }`. The registry (`index.js`) scores each adapter: sniff sure (magic bytes, valid JSON) 3, extension 2, sniff 'maybe' (looks like a table) 1.5, MIME type 1. The highest score wins.
+- **Fallback:** if no adapter matches, the input is decoded as text when it looks like text (UTF-8/UTF-16 BOM aware, few control or replacement characters). Otherwise it gets the per-document status `unsupported` with a clear message, and never crashes the request.
+- **Adapters:**
+  - `text` (.txt .md .log .eml …)
+  - `csv` (.csv .tsv; papaparse, delimiter detected automatically)
+  - `excel` (.xlsx via **read-excel-file**; one table per non-empty sheet; `.xls`/`.ods` get a "save as .xlsx or .csv" message)
+  - `json` (finds the first array of objects, nested ones included, and flattens keys like `contact.email`; a single object becomes one row; anything else becomes text)
+  - `pdf` (unpdf `getDocumentProxy` + `extractText({ mergePages: true })`, page cap, `maxImageSize` cap; with **no text layer** it becomes a `visual` document that only AI mode can read)
+  - `docx` (mammoth `convertToHtml`, then the HTML adapter, so Word tables survive)
+  - `html` (cheerio; drops script and style, keeps line breaks between block elements; classifies tables, below)
+  - `image` (.png .jpg .jpeg .webp .gif becomes a `visual` document for AI mode, 5 MB cap)
+- **HTML/Word tables:** a *key-value* table (mostly field labels in the first column, 2 or 4 columns) becomes `Label: value` text lines. A *records* table (header row) becomes a table document. Anything else becomes text.
+- **Shared table helper:**
+  - Detects whether the first row is a header: no cell looks like an email, phone or date, and either some cell matches a field alias or every cell is short and non-numeric.
+  - Headerless tables get `Column 1..n`.
+- **URLs:**
+  - http/https only, 15 s timeout, 10 MB cap, at most 5 redirects.
+  - Rejects `localhost` and private-IP hosts given as literals.
+  - Routed by response `Content-Type`, then by the URL's extension.
+- **Pasted text** is named "Pasted text" and recognised by its content (JSON, CSV/TSV, a web page's source); anything else becomes a `text` document.
+- **Limits** live in `server/src/config.js`: 20 files of up to 20 MB each, 2 M pasted characters, 10 URLs, 500 PDF pages, 50 k table rows.
+
+## Rules extractor (`server/src/extract/rules/`)
+**Tables (`table.js`):**
+- Each header is matched to a field: an exact alias match first, then the longest alias contained as whole words ("Applicant's Email Address" → email; "Next of Kin Phone" → next of kin phone). Both give **high** confidence.
+- Columns still unmapped are profiled on up to 200 cells. If ≥70% are valid emails, phones or dates, the column is mapped with **medium** confidence. A names column scores medium or low. An age column needs a headerless table, ≥90% integers from 1–120, and must not be a 1, 2, 3… index; it scores low.
+- When the fields you selected come from the column headers, any missing values are taken from the cells by pattern instead, at medium confidence.
+- First + last name columns combine into a full name. Each row becomes one record (location "row N" / "Sheet, row N").
+
+**Text (`text.js`, `labels.js`, `patterns.js`, `names.js`):**
+- **Labelled values:** one combined regex over all active aliases, longest first, with Unicode word boundaries, followed by a separator (`:` `=` dash, dotted leaders, tab). The scan handles three layouts:
+  - several labels on one line (`Name: X    Age: 32`): each value stops at the next label, a tab or 3+ spaces
+  - a label alone on a line, with the value on the next line
+  - `Next of Kin: Mary Okafor (Mother), 0803…`, split into name, relationship and phone
+- **Sections:**
+  - "Next of kin" / "Emergency contact" headings switch generic labels (Name, Phone, Relationship) to the next-of-kin fields.
+  - "Referees / References / Guarantor / Parent/Guardian" sections are skipped, so those people neither merge into nor split the main record.
+  - Any other heading-like line returns to normal.
+- **Unlabelled patterns:** emails; phones; age phrases; "born on <date>"; custom regex fields.
+- **Names without a label:**
+  - "my name is …" or a title prefix (Mr/Mrs/Dr/Engr…), medium confidence
+  - the **compromise** NLP library on each block, medium
+  - a name-like first line of a block that also contains an email, phone or label (2–4 capitalised words, with a stoplist of CV headings), low
+  - compromise is English-centric; labels and heuristics cover forms with African names.
+- **Several people in one document:**
+  - *Auto mode:* inside a block, a repeated high-confidence field with a different value starts a new record. Neighbouring blocks merge unless they conflict.
+  - *One-person-per-document mode:* the best value per field wins.
+- **Post-processing:**
+  - Derived fields (age from date of birth; full name from first + last; first and last from full name) are computed. The fields they depend on are extracted even when not selected. Derived values inherit the lowest confidence of their inputs.
+  - Output is limited to the selected fields, and records whose values are all low-confidence are dropped.
+- **`server/src/lib/`:**
+  - `dates.js`: ISO dates, d/m/y with `/ - .`, 2-digit years, month names ("12th of March, 1990", "March 12, 1990"), validation of real dates in the 1900–today range, and an age calculation with an injectable "today" for tests.
+  - `normalize.js`: helpers for names, phones, emails, canonical values and title case.
+
+## AI extractor (optional, `server/src/extract/ai.js`)
+- Enabled only when `ANTHROPIC_API_KEY` is set. `server/.env` also supports `ANTHROPIC_MODEL` (default `claude-opus-5-5`) and `AI_EFFORT` (default `low`, which suits extraction).
+- Text documents are split into ~60 k-character chunks on line boundaries, never silently truncated. Images are sent as image blocks and scanned PDFs as document blocks. **Tables keep using column matching**: they're already structured, and sending them to AI would be costly. The UI says this.
+- Request: `client.beta.messages.stream({ model, max_tokens: 32000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort, format: { type: 'json_schema', schema } }, system, messages }).finalMessage()`. Thinking is left at the model default (adaptive).
+  - **Refusal fallback is on**: if the model declines, the API reruns the request on Anthropic's recommended fallback model.
+- The schema is built from the selected fields: `{ records: [{ <key>: string | null }] }`, with `additionalProperties: false` and every key required.
+- The prompt tells the model to extract only explicitly stated values, never infer, and make one record per subject person, with referees and guarantors excluded.
+- `stop_reason` is checked:
+  - `refusal`: the document is marked "AI declined"
+  - `max_tokens`: the chunk is split and retried once
+- SDK typed errors become per-document messages (bad key, rate limited, …). At most 3 documents are processed at once.
+- Each value goes through the same `normalize()` as the rules extractor. Confidence is **high** if the value appears verbatim in the source, otherwise medium; method is `ai`. Server-side derivations (such as age) still apply.
+- When AI mode is selected, the UI shows a one-line notice that document contents are sent to Anthropic's API, since this is personal data.
+- Execution starts by confirming the SDK 1.x method names in `node_modules`.
+
+## API
+- `GET /api/meta` returns `{ fields, presets, sources: [{ id, label, extensions }], ai: { available, model }, limits }`.
+- `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY } }`. It returns `{ documents: [{ id, name, sourceType, kind, status: ok|empty|unsupported|error, message, recordCount }], records, warnings, stats }`.
+- A failure in one document never fails the whole request. Errors return 400 for invalid input and 413 for files that are too large; Express 5 forwards errors from async handlers automatically.
+- In production (`npm start`) the server also serves `client/dist`, using the Express 5 catch-all `'/{*splat}'`. Port 3001, host 127.0.0.1.
+
+## Vue client (`client/src/`)
+- `main.js` (createApp + Pinia), `App.vue`: a two-column layout (input and fields on the left, results on the right) that stacks on narrow screens.
+- `api.js`: `getMeta()`, and `extract()` using FetchAPI + FormData, an AbortController for cancel, and friendly error messages.
+- `composables/usePersistentRef.js`: a ref synced to localStorage through a deep `watch`, with versioned keys and safe parsing.
+- **Stores** (setup-style `defineStore`):
+  - `stores/fields.js`: built-in fields from meta, custom fields, selected keys (order = column order), required keys, presets, select all/none. All persisted.
+  - `stores/extraction.js`: inputs (files, pasted text, URLs), options (persisted), run/cancel/reset, status and error, documents, records.
+- **Components:**
+  - `AppCard.vue` (slots)
+  - `SourceInput.vue` (Files with drag-and-drop / Paste / Links tabs; any file type accepted)
+  - `FieldSelector.vue` (grouped checkboxes, presets, ★ required toggles, custom-field list)
+  - `CustomFieldForm.vue` (v-model, live regex validation, emits)
+  - `ExtractionOptions.vue` (mode, with AI greyed out when unavailable; record mode; date order)
+  - `DocumentStatus.vue`
+  - `ResultsTable.vue` (search, sortable headers with `aria-sort`, merge-duplicates toggle, "showing X of Y · N hidden by required fields")
+  - `ValueCell.vue` (confidence dot; tooltip with method and snippet)
+  - `ExportMenu.vue`
+- `utils/records.js` holds pure functions: `mergeDuplicates` (same email or phone), `filterRequired`, `search`, `sort`, and `toCSV`, which prefixes cells starting with `= + - @` with `'` so spreadsheets can't run them as formulas. Download helpers live here too.
+- `styles/main.css` has CSS variables, light and dark themes, focus styles, and labelled inputs.
+- Vite dev server on 5173 proxies `/api` to `127.0.0.1:3001`.
+
+## Layout
+```
+DatFilter/  package.json (workspaces, scripts: dev | build | start | test | samples)  PLAN.md  README.md
+├─ server/  src/{index.js, app.js, config.js, fields/, sources/, extract/{index.js, rules/, ai.js}, lib/}
+│           test/*.test.js   scripts/make-samples.js   .env.example
+└─ client/  index.html  vite.config.js  src/{main.js, App.vue, api.js, stores/, components/, composables/, utils/, styles/}
+```
+- **Dependencies:**
+  - server: express, multer, papaparse, read-excel-file, mammoth, unpdf, cheerio, compromise, @anthropic-ai/sdk, dotenv
+  - server dev: pdf-lib, docx and write-excel-file, to generate test fixtures and samples (no binaries committed)
+  - client: vue, pinia
+  - client dev: vite, @vitejs/plugin-vue
+  - root: concurrently
+  - Pinia 4 and Vite 8 APIs are checked right after install.
+
+## Phases and checkpoints
+0. Copy this plan to `PLAN.md`; finish the package.json files; install; confirm library APIs (Pinia 4, SDK 1.x streaming, compromise).
+1. **Server core:** config, field definitions (17 + custom builder), `dates` and `normalize`, the text/paste source, the rules text extractor (labels, sections, patterns, names, grouping, derivations), the Express app with `/api/meta` and `/api/extract`. Tests.
+2. **Tables:** the table helper, CSV/Excel/JSON adapters, and the table extractor (header mapping, profiling, combined names). Tests.
+3. **Remaining sources:** PDF, DOCX, HTML, images, URL fetching, unknown-type fallback, limits and errors; `npm run samples` (fictional people, example.com emails); API tests. → Short summary.
+4. **Vue I:** shell, `AppCard`, `SourceInput`, `FieldSelector`, `CustomFieldForm`, `ExtractionOptions`, stores, persistence, and a Run button showing the record count. → **STOP: Vue explainer.**
+5. **Vue II:** `ResultsTable`, `ValueCell`, `DocumentStatus`, search, sort, required filter, merge, export. → **STOP: Vue explainer.**
+6. **AI mode:** `ai.js`, visual documents, UI toggle and notice, tests with a stubbed client. → **STOP: short explainer.**
+7. **README:** how to run it, add a source or field, and a map of where each Vue concept appears; polish; full verification.
+
+## Verification
+- `npm install`, then `npm test`. Covers:
+  - dates and age
+  - normalizers
+  - label scanning (two per line, label on its own line, sections for next of kin and referees, multi-person splitting, single mode)
+  - table mapping (aliases, profiling, headerless, combined names)
+  - every adapter, including the binary-unsupported fallback
+  - `/api/extract` end to end over multipart with Node's built-in fetch, FormData and Blob
+  - AI schema and post-processing with a stub
+- `npm run samples` and `npm run dev`, then curl `GET /api/meta` and `POST /api/extract` with each sample and check the records and per-document statuses.
+- `npm run build` (Vite build must succeed), then `npm start` and use http://localhost:3001 to check:
+  - preset changes columns
+  - a custom field gets extracted
+  - all sample types upload
+  - search, required filter, merge duplicates
+  - CSV opens cleanly
+  - reloading keeps the field choices
+- AI mode: with no key, `/api/meta` reports `ai.available: false` and the toggle is disabled. If you add a key later, run one sample through it.
+
+## Not in scope (possible later)
+OCR without AI (tesseract.js), editing cells in the table, saving extraction history, database storage, logins and deployment, `git init` (only if you ask).
