@@ -4,11 +4,14 @@ import { computed, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import AppCard from './components/AppCard.vue';
 import ColumnManager from './components/ColumnManager.vue';
 import DropdownPanel from './components/DropdownPanel.vue';
+import ExportMenu from './components/ExportMenu.vue';
 import ExtractionOptions from './components/ExtractionOptions.vue';
 import FieldSelector from './components/FieldSelector.vue';
+import PrintView from './components/PrintView.vue';
 import ResultsTable from './components/ResultsTable.vue';
 import ResultsToolbar from './components/ResultsToolbar.vue';
 import SourceInput from './components/SourceInput.vue';
+import { usePrinting } from './composables/usePrinting.js';
 import { useExtractionStore } from './stores/extraction.js';
 import { useMetaStore } from './stores/meta.js';
 import { formatDuration, plural } from './utils/format.js';
@@ -39,6 +42,9 @@ const summary = computed(() => {
 const problemDocuments = computed(() => extraction.documents.filter((d) => d.status !== 'ok'));
 /** The table is on show: the tools in the Results header only appear with it. */
 const hasTable = computed(() => extraction.status === 'done' && extraction.records.length > 0);
+
+// Print… in the Export menu, and Ctrl+P: the print view is added while printing.
+const { printing, print } = usePrinting();
 
 /** Read aloud by screen readers when it changes (see the live region in the template). */
 const announcement = computed(() => {
@@ -128,6 +134,12 @@ watch(
               <ColumnManager @done="close()" />
             </template>
           </DropdownPanel>
+          <DropdownPanel label="Export">
+            <template #default="{ close }">
+              <!-- ExportMenu emits "print": close the panel (focus goes back to Export), then print. -->
+              <ExportMenu @print="close(); print()" />
+            </template>
+          </DropdownPanel>
         </template>
 
         <div v-if="extraction.status === 'running'" class="placeholder">
@@ -167,4 +179,7 @@ watch(
       </AppCard>
     </div>
   </main>
+
+  <!-- Teleported into <body> by PrintView itself, so where it sits here doesn't matter. -->
+  <PrintView v-if="printing && hasTable" />
 </template>

@@ -8,8 +8,8 @@
 - [x] **4. Vue I**: inputs, field selector, options, stores *(stop: Vue explainer)*
 - [ ] **5. Vue II**: results table, column order, download/export/print *(a stop after each step)*
   - [x] 5.1 The table: sort, search, ★ filter, merging duplicates, confidence, pages
-  - [ ] 5.2 Column order: drag a heading, or the Columns panel
-  - [ ] 5.3 Download (CSV, Excel, JSON), copy, print
+  - [x] 5.2 Column order: drag a heading, or the Columns panel
+  - [x] 5.3 Download (CSV, Excel, JSON), copy, print
   - [ ] 5.4 Documents read, "run again" hint, finishing touches
 - [ ] **6. AI mode** *(stop: short explainer)*
 - [ ] **7. README, polish, full verification**
@@ -47,6 +47,12 @@
   - Built in 4 steps, with a stop after each to try it and go through the Vue ideas.
   - Merging duplicates: same email (any case) or same phone (last 10 digits), unless the names clash; checked group against group, so a record without a name can't chain two people together. On by default; other values found are kept and shown on hover.
   - The whole pipeline (merge → ★ filter → search → sort → page) lives in `stores/results.js` over pure functions in `utils/records.js`, which have their own tests (`npm test` runs the server and client tests).
+  - Column order, details settled while building (5.2): moving a column keeps your place in the table, even when it's sorted; no line is drawn where a drop wouldn't move anything; the Sources drop zone ignores anything that isn't files, so a column dragged across it isn't taken for one.
+  - Download, copy and print, details settled while building (5.3):
+    - Files are named `datfilter-YYYY-MM-DD` (decided on 5 Dec 2026, after the rename).
+    - JSON keeps types: Age is a number, a missing value is `null`, "Found in" is a list. CSV, Excel, copy and print use the table's text.
+    - The Export panel stays open after a download or copy and says what happened. Print… closes it.
+    - The dark theme is for the screen only, so anything printed is black on white.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -203,8 +209,9 @@ inputs (files · pasted text · URLs)
   - `DocumentStatus.vue`
   - `ResultsTable.vue` (search, sortable headers with `aria-sort`, merge-duplicates toggle, "showing X of Y · N hidden by required fields")
   - `ValueCell.vue` (confidence dot; tooltip with method and snippet)
-  - `ExportMenu.vue`
-- `utils/records.js` holds pure functions: `mergeDuplicates` (same email or phone), `filterRequired`, `search`, `sort`, and `toCSV`, which prefixes cells starting with `= + - @` with `'` so spreadsheets can't run them as formulas. Download helpers live here too.
+  - `ExportMenu.vue` (download CSV / Excel / JSON, copy, Print…) and `PrintView.vue` (teleported into `<body>` while printing; `composables/usePrinting.js`)
+- `utils/records.js` holds pure functions: `mergeDuplicates` (same email or phone), `splitByRequired`, `searchRows`, `sortRows`, `moveKey`.
+- `utils/exporters.js` holds `toCSV`, `toJSON`, `toXlsx` (loads the Excel writer on first use), `toClipboard`, and the download helpers. Cells starting with `= + - @` get a `'` in front so spreadsheets can't run them as formulas; plain numbers such as +2348031234567 are left alone.
 - `styles/main.css` has CSS variables, light and dark themes, focus styles, and labelled inputs.
 - Vite dev server on 5173 proxies `/api` to `127.0.0.1:3001`.
 
@@ -218,8 +225,8 @@ DatFilter/  package.json (workspaces, scripts: dev | build | start | test | samp
 - **Dependencies:**
   - server: express, multer, papaparse, read-excel-file, mammoth, unpdf, cheerio, compromise, @anthropic-ai/sdk, dotenv
   - server dev: pdf-lib, docx and write-excel-file, to generate test fixtures and samples (no binaries committed)
-  - client: vue, pinia
-  - client dev: vite, @vitejs/plugin-vue
+  - client: vue, pinia, write-excel-file (the Excel download)
+  - client dev: vite, @vitejs/plugin-vue, read-excel-file (reads the Excel download back in a test)
   - root: concurrently
   - Pinia 4 and Vite 8 APIs are checked right after install.
 

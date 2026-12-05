@@ -45,7 +45,8 @@
   --shadow-raised: 0 4px 16px rgb(16 24 40 / 12%);
 }
 
-@media (prefers-color-scheme: dark) {
+/* Dark on screen only: paper is white, so printing always uses the light colours. */
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --bg: #0e131b;
     --surface: #161c26;
@@ -895,6 +896,12 @@ ul.notice > li + li {
   }
 }
 
+.spinner--small {
+  width: 1rem;
+  height: 1rem;
+  border-width: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation-duration: 2.4s;
@@ -1055,7 +1062,7 @@ ul.notice > li + li {
   width: 1.125rem;
   color: var(--muted);
   font-size: 0.75rem;
-  letter-spacing: -0.3em;
+  letter-spacing: -0.12em;
   opacity: 0.5;
   cursor: grab;
   user-select: none;
@@ -1205,7 +1212,7 @@ ul.notice > li + li {
   color: var(--text);
 }
 
-/* ── Dropdown panels (Columns) ─────────────────────────────────────────── */
+/* ── Dropdown panels (Columns, Export) ─────────────────────────────────── */
 
 .dropdown {
   position: relative;
@@ -1218,7 +1225,8 @@ ul.notice > li + li {
 }
 
 .dropdown__caret {
-  font-size: 0.75em;
+  font-size: 0.9em;
+  line-height: 1;
 }
 
 /* Below its button, lined up with its right edge. The Results card's sticky column
@@ -1315,6 +1323,159 @@ ul.notice > li + li {
 @media (prefers-reduced-motion: reduce) {
   .reorder-move {
     transition: none;
+  }
+}
+
+/* ── Export panel ──────────────────────────────────────────────────────── */
+
+.export-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.export-menu__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.export-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0 -0.5rem; /* pulled out by the buttons' padding, so their text lines up with the text above */
+  padding: 0;
+  list-style: none;
+}
+
+/* Each option: its name, and a line under it saying what it's good for. */
+.export-list__button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.0625rem;
+  width: 100%;
+  padding: 0.4375rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-list__button:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--accent-soft);
+}
+
+.export-list__button:hover:not(:disabled, [aria-disabled='true']) .export-list__label {
+  color: var(--accent-strong);
+}
+
+.export-list__button:disabled,
+.export-list__button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.export-list__label {
+  font-weight: 600;
+}
+
+.export-list__hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* A line kept for what happened, so the panel doesn't jump when a message appears. */
+.export-menu__status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.export-menu__status--error {
+  color: var(--error);
+}
+
+/* ── Printing ──────────────────────────────────────────────────────────── */
+
+/* The print view exists only while printing; even then it stays off the screen. */
+@media screen {
+  .print-view {
+    display: none;
+  }
+}
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    min-height: 0;
+    background: #fff;
+    color: #000;
+  }
+
+  /* With the print view on the page, it's all that prints. (Without it, the page prints as it is.) */
+  body:has(> .print-view) > :not(.print-view) {
+    display: none !important;
+  }
+
+  .print-view {
+    font-size: 9.5pt;
+    line-height: 1.35;
+  }
+
+  .print-view__title {
+    font-size: 15pt;
+  }
+
+  .print-view__details {
+    margin: 2pt 0 8pt;
+    color: #333;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  /* The heading row is repeated at the top of every page, and a row is never split between pages. */
+  .print-table thead {
+    display: table-header-group;
+  }
+
+  .print-table tr {
+    break-inside: avoid;
+  }
+
+  .print-table th,
+  .print-table td {
+    padding: 2.5pt 4pt;
+    border: 0.5pt solid #999;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .print-table th {
+    background: #eee;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact; /* keep the grey heading even when backgrounds aren't printed */
+  }
+
+  .print-view__footer {
+    margin-top: 6pt;
+    color: #555;
+    font-size: 8pt;
   }
 }
 
