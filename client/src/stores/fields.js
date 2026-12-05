@@ -6,6 +6,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { usePersistentRef } from '../composables/usePersistentRef.js';
+import { moveKey } from '../utils/records.js';
 
 const isKeyList = (v) => Array.isArray(v) && v.every((k) => typeof k === 'string');
 const isCustomList = (v) =>
@@ -58,6 +59,9 @@ export const useFieldsStore = defineStore('fields', () => {
       .map((name) => ({ name, fields: all.value.filter((f) => f.group === name) }))
       .filter((g) => g.fields.length),
   );
+  /** The selected keys in the order the fields are listed in (the Fields card), for "Reset order". */
+  const listOrder = computed(() => all.value.map((f) => f.key).filter((key) => selectedKeys.value.includes(key)));
+  const inListOrder = computed(() => listOrder.value.every((key, i) => key === selectedKeys.value[i]));
   /** The preset matching the selection exactly, if there is one. */
   const activePreset = computed(() => presets.value.find((p) => sameKeys(p.fields, selectedKeys.value))?.id ?? null);
   const canAddCustom = computed(() => custom.value.length < limits.value.maxCustomFields);
@@ -93,6 +97,20 @@ export const useFieldsStore = defineStore('fields', () => {
   function toggleRequired(key) {
     if (!isSelected(key)) return;
     required.value = isRequired(key) ? required.value.filter((k) => k !== key) : [...required.value, key];
+  }
+
+  // The column order is the order of `selected`. Changing it here moves the column
+  // in the table, the "Columns:" chips and the exports, and it's remembered.
+
+  /** Move a selected field to position `toIndex` (0 is the first column). */
+  function moveField(key, toIndex) {
+    if (selected.value === null) return; // nothing chosen yet: the default preset is still to come
+    selected.value = moveKey(selected.value, key, toIndex);
+  }
+
+  /** Put the columns back in the order the fields are listed in. */
+  function resetOrder() {
+    if (selected.value !== null) selected.value = listOrder.value;
   }
 
   function applyPreset(id) {
@@ -135,7 +153,8 @@ export const useFieldsStore = defineStore('fields', () => {
 
   return {
     builtins, groups, presets, limits, custom, selected, required,
-    all, byKey, selectedKeys, selectedFields, grouped, activePreset, canAddCustom, customSpecs,
-    load, isSelected, isRequired, toggle, toggleRequired, applyPreset, selectAll, selectNone, saveCustom, removeCustom,
+    all, byKey, selectedKeys, selectedFields, grouped, listOrder, inListOrder, activePreset, canAddCustom, customSpecs,
+    load, isSelected, isRequired, toggle, toggleRequired, moveField, resetOrder, applyPreset, selectAll, selectNone,
+    saveCustom, removeCustom,
   };
 });

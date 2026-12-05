@@ -106,5 +106,6 @@ function remove(field) {
       <span v-else class="text-warning">No fields selected.</span>
     </p>
     <p class="help">★ makes a field required: people found without it are hidden from the results.</p>
+    <p class="help">New fields go last. To change the order, drag a heading in the results table, or use Columns above it.</p>
   </div>
 </template>

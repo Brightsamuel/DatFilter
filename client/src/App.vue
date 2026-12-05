@@ -2,6 +2,8 @@
 // The page: inputs on the left (sources, fields, options, run), results on the right.
 import { computed, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import AppCard from './components/AppCard.vue';
+import ColumnManager from './components/ColumnManager.vue';
+import DropdownPanel from './components/DropdownPanel.vue';
 import ExtractionOptions from './components/ExtractionOptions.vue';
 import FieldSelector from './components/FieldSelector.vue';
 import ResultsTable from './components/ResultsTable.vue';
@@ -35,6 +37,8 @@ const summary = computed(() => {
   return `Found ${people} in ${documents} · ${formatDuration(extraction.stats.ms)}`;
 });
 const problemDocuments = computed(() => extraction.documents.filter((d) => d.status !== 'ok'));
+/** The table is on show: the tools in the Results header only appear with it. */
+const hasTable = computed(() => extraction.status === 'done' && extraction.records.length > 0);
 
 /** Read aloud by screen readers when it changes (see the live region in the template). */
 const announcement = computed(() => {
@@ -116,6 +120,16 @@ watch(
 
     <div ref="resultsColumn" class="layout__results">
       <AppCard title="Results">
+        <!-- A slot can be passed conditionally: without a table, the header has no actions. -->
+        <template v-if="hasTable" #actions>
+          <!-- DropdownPanel hands `close` to its content through a scoped slot. -->
+          <DropdownPanel label="Columns">
+            <template #default="{ close }">
+              <ColumnManager @done="close()" />
+            </template>
+          </DropdownPanel>
+        </template>
+
         <div v-if="extraction.status === 'running'" class="placeholder">
           <span class="spinner" aria-hidden="true" />
           Reading your documents…

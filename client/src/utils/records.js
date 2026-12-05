@@ -243,3 +243,17 @@ export function moveKey(keys, key, toIndex) {
   const to = Math.max(0, Math.min(toIndex, rest.length));
   return [...rest.slice(0, to), key, ...rest.slice(to)];
 }
+
+/**
+ * Where a column dropped on another column's heading lands, as a position for
+ * moveKey: just before or just after `target`. "Found in" isn't in `keys`, and
+ * it stays last, so a column dropped on it becomes the last field.
+ * @param {'before' | 'after'} side which half of the heading it was dropped on
+ */
+export function dropIndex(keys, key, target, side) {
+  if (target === key) return keys.indexOf(key); // dropped on itself: stays put
+  const rest = keys.filter((k) => k !== key);
+  const at = rest.indexOf(target);
+  if (at === -1) return rest.length;
+  return side === 'after' ? at + 1 : at;
+}

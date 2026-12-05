@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
   FOUND_IN,
   cellText,
+  dropIndex,
   mergeDuplicates,
   moveKey,
   namesFit,
@@ -220,5 +221,29 @@ describe('moveKey', () => {
     assert.deepEqual(moveKey(keys, 'email', 99), ['fullName', 'phone', 'age', 'email']);
     assert.deepEqual(moveKey(keys, 'email', -3), ['email', 'fullName', 'phone', 'age']);
     assert.equal(moveKey(keys, 'gender', 1), keys);
+  });
+});
+
+describe('dropIndex', () => {
+  const keys = ['fullName', 'email', 'phone', 'age'];
+  /** The column order after dropping `key` on one half of `target`'s heading. */
+  const drop = (key, target, side) => moveKey(keys, key, dropIndex(keys, key, target, side));
+
+  test('a column lands on the side of the heading it was dropped on', () => {
+    assert.deepEqual(drop('age', 'fullName', 'before'), ['age', 'fullName', 'email', 'phone']);
+    assert.deepEqual(drop('age', 'fullName', 'after'), ['fullName', 'age', 'email', 'phone']);
+    assert.deepEqual(drop('fullName', 'phone', 'after'), ['email', 'phone', 'fullName', 'age']);
+    assert.deepEqual(drop('fullName', 'phone', 'before'), ['email', 'fullName', 'phone', 'age']);
+  });
+
+  test('dropped on itself or beside where it already is, nothing moves', () => {
+    for (const side of ['before', 'after']) assert.deepEqual(drop('email', 'email', side), keys);
+    assert.deepEqual(drop('email', 'fullName', 'after'), keys);
+    assert.deepEqual(drop('email', 'phone', 'before'), keys);
+  });
+
+  test('dropped on "Found in", it becomes the last field ("Found in" stays last)', () => {
+    assert.deepEqual(drop('fullName', FOUND_IN.key, 'before'), ['email', 'phone', 'age', 'fullName']);
+    assert.deepEqual(drop('age', FOUND_IN.key, 'before'), keys);
   });
 });

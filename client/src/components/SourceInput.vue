@@ -36,6 +36,13 @@ const fileInput = useTemplateRef('fileInput');
 const dragging = ref(false);
 const supported = computed(() => meta.sources.map((s) => s.label).join(', '));
 
+/** Only files light up the drop zone: not a table column or text dragged across it. */
+const isFileDrag = (event) => event.dataTransfer.types.includes('Files');
+
+function onDragEnter(event) {
+  if (isFileDrag(event)) dragging.value = true;
+}
+
 function onDragLeave(event) {
   // dragleave also fires when moving over a child element: only react when really leaving
   if (!event.currentTarget.contains(event.relatedTarget)) dragging.value = false;
@@ -43,7 +50,7 @@ function onDragLeave(event) {
 
 function onDrop(event) {
   dragging.value = false;
-  extraction.addFiles(event.dataTransfer.files);
+  if (isFileDrag(event)) extraction.addFiles(event.dataTransfer.files);
 }
 
 function onPick(event) {
@@ -92,7 +99,7 @@ function addLinks() {
       <div
         class="dropzone"
         :class="{ 'dropzone--active': dragging }"
-        @dragenter.prevent="dragging = true"
+        @dragenter.prevent="onDragEnter"
         @dragover.prevent
         @dragleave="onDragLeave"
         @drop.prevent="onDrop"
