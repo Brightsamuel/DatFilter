@@ -5,6 +5,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { extract } from '../api.js';
 import { usePersistentRef } from '../composables/usePersistentRef.js';
+import { changesSinceRun } from '../utils/documents.js';
 import { useFieldsStore } from './fields.js';
 import { useMetaStore } from './meta.js';
 
@@ -41,6 +42,10 @@ export const useExtractionStore = defineStore('extraction', () => {
   const status = ref('idle'); // idle | running | done | error
   const error = ref('');
   const result = shallowRef(null); // { documents, records, warnings, stats }: large and never edited
+  // What the run behind `result` was asked for: { fields, customFields, options }. A copy,
+  // so later changes to the fields and options can be compared with it.
+  const used = shallowRef(null);
+  const runCount = ref(0); // goes up with each finished run, so a component can start afresh for it
   let controller = null; // lets "Cancel" stop the request
 
   const inputCount = computed(() => files.value.length + urls.value.length + (text.value.trim() ? 1 : 0));
@@ -58,6 +63,16 @@ export const useExtractionStore = defineStore('extraction', () => {
   const records = computed(() => result.value?.records ?? []);
   const warnings = computed(() => result.value?.warnings ?? []);
   const stats = computed(() => result.value?.stats ?? null);
+
+  /** Why the results may be out of date ("Gender was selected after this run…"), or [] when they aren't. */
+  const changes = computed(() => {
+    if (!used.value || !result.value) return [];
+    return changesSinceRun(used.value, {
+      fields: fields.selectedFields,
+      customFields: fields.customSpecs,
+      options: options.value,
+    });
+  });
 
   function addFiles(fileList) {
     const { maxFiles, maxFileMB } = meta.limits;
@@ -117,18 +132,18 @@ export const useExtractionStore = defineStore('extraction', () => {
     controller = new AbortController();
     status.value = 'running';
     error.value = '';
+    // Copied now, as they are sent: you can change the fields while the run is going.
+    // (A JSON round trip makes a plain, deep copy of plain data.)
+    const asked = JSON.parse(
+      JSON.stringify({ fields: fields.selectedKeys, customFields: fields.customSpecs, options: options.value }),
+    );
     try {
       result.value = await extract(
-        {
-          files: files.value,
-          text: text.value,
-          urls: urls.value,
-          fields: fields.selectedKeys,
-          customFields: fields.customSpecs,
-          options: options.value,
-        },
+        { files: files.value, text: text.value, urls: urls.value, ...asked },
         { signal: controller.signal },
       );
+      used.value = asked;
+      runCount.value += 1;
       status.value = 'done';
     } catch (e) {
       if (e.name === 'AbortError') {
@@ -148,13 +163,14 @@ export const useExtractionStore = defineStore('extraction', () => {
 
   function clearResults() {
     result.value = null;
+    used.value = null;
     status.value = 'idle';
     error.value = '';
   }
 
   return {
-    files, text, urls, notices, options, status, error, result,
-    inputCount, blocker, canRun, documents, records, warnings, stats,
+    files, text, urls, notices, options, status, error, result, used, runCount,
+    inputCount, blocker, canRun, documents, records, warnings, stats, changes,
     addFiles, removeFile, addUrls, removeUrl, clearInputs, run, cancel, clearResults,
   };
 });

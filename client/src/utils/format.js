@@ -16,7 +16,7 @@ export function plural(count, one, many = `${one}s`) {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
-/** 850 -> "850 ms", 2300 -> "2.3 s" */
+/** 850 -> "850 ms", 2300 -> "2.3 s" (with a no-break space, so a line never ends between them) */
 export function formatDuration(ms) {
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }

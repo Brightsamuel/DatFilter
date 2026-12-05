@@ -29,6 +29,9 @@
   --star-bg: #fff4dc;
   --star-border: #f0c36d;
 
+  --ok: #15803d;
+  --ok-bg: #edfcf2;
+  --ok-border: #a7e3bd;
   --warning: #b45309;
   --warning-bg: #fff8e8;
   --warning-border: #f3d28f;
@@ -67,6 +70,9 @@
     --star-bg: #33260f;
     --star-border: #7a5a1f;
 
+    --ok: #6fd69a;
+    --ok-bg: #12261b;
+    --ok-border: #275a3c;
     --warning: #f2bd5c;
     --warning-bg: #2a2113;
     --warning-border: #5e4720;
@@ -1212,6 +1218,175 @@ ul.notice > li + li {
   color: var(--text);
 }
 
+/* ── Documents read ────────────────────────────────────────────────────── */
+
+.documents {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* The summary line ("Found 12 people in 3 documents · 0.4 s") opens and closes the list. */
+.documents__summary {
+  width: fit-content;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.documents__summary::marker {
+  color: var(--muted);
+}
+
+.documents__tally {
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap; /* "1 needs AI" stays together when the line wraps */
+}
+
+.documents__tally--info {
+  color: var(--info);
+}
+
+.documents__tally--warning {
+  color: var(--warning);
+}
+
+.documents__tally--error {
+  color: var(--error);
+}
+
+.document-list {
+  margin-top: 0.5rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+
+/* The badge in a column of its own, so the names line up. */
+.document {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.document + .document {
+  border-top: 1px solid var(--border);
+}
+
+.document__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.document__name {
+  font-weight: 600;
+  overflow-wrap: anywhere; /* long links and file names wrap instead of widening the card */
+}
+
+.document__message,
+.document__note {
+  font-size: 0.8125rem;
+}
+
+.document__note {
+  color: var(--muted);
+}
+
+.document__preview > summary {
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.document__preview > pre {
+  max-height: 9rem;
+  margin: 0.25rem 0 0;
+  padding: 0.5rem 0.625rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* All the same width (their grid column's), so the list reads as one tidy column. */
+.doc-badge {
+  padding: 0 0.5rem;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.25rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.doc-badge--ok {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.doc-badge--muted {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.doc-badge--info {
+  border-color: var(--info-border);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.doc-badge--warning {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.doc-badge--error {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+/* Wide screens: a long list scrolls on its own, so the table below keeps its room in the card. */
+@media (min-width: 64rem) {
+  .document-list {
+    max-height: 16rem;
+    overflow: auto;
+  }
+}
+
+/* "Gender was selected after this run… [Run again]" */
+.run-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.run-again__text {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
 /* ── Dropdown panels (Columns, Export) ─────────────────────────────────── */
 
 .dropdown {
@@ -1496,5 +1671,15 @@ ul.notice > li + li {
 
   .run-bar .button--large {
     flex: 1;
+  }
+
+  /* Documents: the badge goes above the name, so the name and messages get the full width. */
+  .document {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .doc-badge {
+    justify-self: start;
   }
 }

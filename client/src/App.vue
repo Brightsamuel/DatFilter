@@ -3,6 +3,7 @@
 import { computed, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import AppCard from './components/AppCard.vue';
 import ColumnManager from './components/ColumnManager.vue';
+import DocumentStatus from './components/DocumentStatus.vue';
 import DropdownPanel from './components/DropdownPanel.vue';
 import ExportMenu from './components/ExportMenu.vue';
 import ExtractionOptions from './components/ExtractionOptions.vue';
@@ -10,11 +11,12 @@ import FieldSelector from './components/FieldSelector.vue';
 import PrintView from './components/PrintView.vue';
 import ResultsTable from './components/ResultsTable.vue';
 import ResultsToolbar from './components/ResultsToolbar.vue';
+import RunAgainHint from './components/RunAgainHint.vue';
 import SourceInput from './components/SourceInput.vue';
 import { usePrinting } from './composables/usePrinting.js';
 import { useExtractionStore } from './stores/extraction.js';
 import { useMetaStore } from './stores/meta.js';
-import { formatDuration, plural } from './utils/format.js';
+import { documentTallies, runSummary } from './utils/documents.js';
 
 const meta = useMetaStore();
 const extraction = useExtractionStore();
@@ -33,13 +35,6 @@ onMounted(() => {
 });
 onUnmounted(() => window.removeEventListener('keydown', onShortcut));
 
-const summary = computed(() => {
-  if (!extraction.stats) return '';
-  const people = plural(extraction.records.length, 'person', 'people');
-  const documents = plural(extraction.documents.length, 'document');
-  return `Found ${people} in ${documents} · ${formatDuration(extraction.stats.ms)}`;
-});
-const problemDocuments = computed(() => extraction.documents.filter((d) => d.status !== 'ok'));
 /** The table is on show: the tools in the Results header only appear with it. */
 const hasTable = computed(() => extraction.status === 'done' && extraction.records.length > 0);
 
@@ -49,7 +44,11 @@ const { printing, print } = usePrinting();
 /** Read aloud by screen readers when it changes (see the live region in the template). */
 const announcement = computed(() => {
   if (extraction.status === 'running') return 'Reading your documents…';
-  if (extraction.status === 'done') return summary.value;
+  if (extraction.status === 'done' && extraction.result) {
+    // "Found 12 people in 3 documents. 1 needs AI."
+    const tallies = documentTallies(extraction.documents).map((t) => t.text);
+    return [runSummary(extraction.result), ...tallies].join('. ') + '.';
+  }
   return '';
 });
 
@@ -159,22 +158,15 @@ watch(
         </div>
 
         <template v-else>
-          <p class="results-summary">{{ summary }}</p>
-
-          <ul v-if="problemDocuments.length" class="notice notice--warning">
-            <li v-for="doc in problemDocuments" :key="doc.id">
-              <strong>{{ doc.name }}</strong>: {{ doc.message }}
-            </li>
-          </ul>
-          <ul v-if="extraction.warnings.length" class="notice notice--info">
-            <li v-for="warning in extraction.warnings" :key="warning">{{ warning }}</li>
-          </ul>
+          <!-- A new key for each run: Vue replaces the component instead of updating it. -->
+          <DocumentStatus :key="extraction.runCount" />
+          <RunAgainHint />
 
           <template v-if="extraction.records.length">
             <ResultsToolbar />
             <ResultsTable />
           </template>
-          <p v-else class="placeholder">No people found. Try more fields, or check the messages above.</p>
+          <p v-else class="placeholder">No people found. Check the documents above, or select more fields and run again.</p>
         </template>
       </AppCard>
     </div>

@@ -6,11 +6,11 @@
 - [x] **2. Tables**: CSV, Excel, JSON
 - [x] **3. Remaining sources**: PDF, Word, HTML, images, URLs, fallback, samples
 - [x] **4. Vue I**: inputs, field selector, options, stores *(stop: Vue explainer)*
-- [ ] **5. Vue II**: results table, column order, download/export/print *(a stop after each step)*
+- [x] **5. Vue II**: results table, column order, download/export/print *(a stop after each step)*
   - [x] 5.1 The table: sort, search, ★ filter, merging duplicates, confidence, pages
   - [x] 5.2 Column order: drag a heading, or the Columns panel
   - [x] 5.3 Download (CSV, Excel, JSON), copy, print
-  - [ ] 5.4 Documents read, "run again" hint, finishing touches
+  - [x] 5.4 Documents read, "run again" hint, finishing touches
 - [ ] **6. AI mode** *(stop: short explainer)*
 - [ ] **7. README, polish, full verification**
 
@@ -53,6 +53,11 @@
     - JSON keeps types: Age is a number, a missing value is `null`, "Found in" is a list. CSV, Excel, copy and print use the table's text.
     - The Export panel stays open after a download or copy and says what happened. Print… closes it.
     - The dark theme is for the screen only, so anything printed is black on white.
+  - Documents and the "Run again" hint, details settled while building (5.4):
+    - The documents list folds away under the summary line ("Found 73 people in 17 documents · 0.2 s · 1 needs AI · 1 error"). It starts open when a document couldn't be read or no one was found at all. On wide screens a long list scrolls inside itself, so the table keeps its room.
+    - Badges: Read, Nothing found (an empty file, or a file read with no one in it), Can't read, Error, Needs AI. A file read with no one in it opens its preview by itself.
+    - The list is made afresh for each run (a new `:key`), so every `<details>` starts open or closed by those rules, not as it was left.
+    - The hint counts fields selected after the run, edited custom fields that are still selected, and changed options. Unticking a field or moving a column isn't a change. Sources added after the run aren't counted, as planned. When nothing can run (no sources), "Run again" is disabled and says why.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -199,18 +204,23 @@ inputs (files · pasted text · URLs)
 - `composables/usePersistentRef.js`: a ref synced to localStorage through a deep `watch`, with versioned keys and safe parsing.
 - **Stores** (setup-style `defineStore`):
   - `stores/fields.js`: built-in fields from meta, custom fields, selected keys (order = column order), required keys, presets, select all/none. All persisted.
-  - `stores/extraction.js`: inputs (files, pasted text, URLs), options (persisted), run/cancel/reset, status and error, documents, records.
+  - `stores/extraction.js`: inputs (files, pasted text, URLs), options (persisted), run/cancel/reset, status and error, documents, records, and what the last run used (for the "Run again" hint).
+  - `stores/results.js`: what the table shows: columns in your order, then merge → ★ filter → search → sort → page.
 - **Components:**
   - `AppCard.vue` (slots)
   - `SourceInput.vue` (Files with drag-and-drop / Paste / Links tabs; any file type accepted)
   - `FieldSelector.vue` (grouped checkboxes, presets, ★ required toggles, custom-field list)
   - `CustomFieldForm.vue` (v-model, live regex validation, emits)
   - `ExtractionOptions.vue` (mode, with AI greyed out when unavailable; record mode; date order)
-  - `DocumentStatus.vue`
-  - `ResultsTable.vue` (search, sortable headers with `aria-sort`, merge-duplicates toggle, "showing X of Y · N hidden by required fields")
+  - `DocumentStatus.vue` (one line per document: a badge, how it was read, people found, note, message, preview; server warnings)
+  - `RunAgainHint.vue` ("Gender was selected after this run…" and a Run again button)
+  - `ResultsToolbar.vue` (search, merge-duplicates toggle, "Showing X–Y of Z · N hidden: missing a ★ field")
+  - `ResultsTable.vue` (sortable headers with `aria-sort`, columns dragged by their grip) and `TablePager.vue`
   - `ValueCell.vue` (confidence dot; tooltip with method and snippet)
+  - `DropdownPanel.vue` (a button and a panel, reused by `ColumnManager.vue` and `ExportMenu.vue`)
   - `ExportMenu.vue` (download CSV / Excel / JSON, copy, Print…) and `PrintView.vue` (teleported into `<body>` while printing; `composables/usePrinting.js`)
 - `utils/records.js` holds pure functions: `mergeDuplicates` (same email or phone), `splitByRequired`, `searchRows`, `sortRows`, `moveKey`.
+- `utils/documents.js` puts the server's document statuses into plain words and works out what changed since a run (`changesSinceRun`).
 - `utils/exporters.js` holds `toCSV`, `toJSON`, `toXlsx` (loads the Excel writer on first use), `toClipboard`, and the download helpers. Cells starting with `= + - @` get a `'` in front so spreadsheets can't run them as formulas; plain numbers such as +2348031234567 are left alone.
 - `styles/main.css` has CSS variables, light and dark themes, focus styles, and labelled inputs.
 - Vite dev server on 5173 proxies `/api` to `127.0.0.1:3001`.
