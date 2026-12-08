@@ -80,6 +80,103 @@ describe('web pages (HTML)', () => {
   });
 });
 
+describe('the people data pages give search engines (schema.org)', () => {
+  const fields = ['fullName', 'email', 'phone', 'address', 'dateOfBirth', 'gender', 'nationality', 'occupation'];
+  const fromPeopleData = (result) =>
+    result.records.filter((r) => r.sourceName.endsWith('› people data')).map((r) => [r.location, simplify(r)]);
+  const jsonLd = (data) => `<script type="application/ld+json">${typeof data === 'string' ? data : JSON.stringify(data)}</script>`;
+
+  const page = `<!DOCTYPE html><html><head>
+    ${jsonLd({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Organization',
+          name: 'Acme Clinic',
+          employee: [
+            {
+              '@type': ['Person', 'Patient'],
+              name: 'Ada Obi',
+              email: 'mailto:ada@example.com',
+              telephone: '+234 803 123 4567',
+              birthDate: '1990-03-12',
+              gender: 'https://schema.org/Female',
+              nationality: { '@type': 'Country', name: 'Nigeria' },
+              jobTitle: 'Senior Engineer',
+              address: { '@type': 'PostalAddress', streetAddress: '12 Allen Avenue', addressLocality: 'Ikeja', addressRegion: 'Lagos' },
+              spouse: { '@type': 'Person', name: 'Emeka Obi', telephone: '0803 000 1111' },
+            },
+            { '@type': 'http://schema.org/Person', givenName: 'Chi', familyName: 'Eze', email: 'chi@example.com' },
+          ],
+        },
+        { '@type': 'Article', headline: 'News', author: { '@type': 'Person', name: 'Blog Writer' } },
+      ],
+    })}
+    ${jsonLd('{ "@type": "Person", "name": "Broken", ')}
+  </head><body><h1>About us</h1></body></html>`;
+
+  it('reads JSON-LD people, wherever they sit in the data', async () => {
+    const result = await extractFiles([file('about.html', page)], { fields: [...fields, 'firstName', 'lastName'] });
+    assert.deepEqual(result.documents.map((d) => [d.name, d.kind, d.recordCount, d.note]), [
+      ['about.html', 'text', 0, null],
+      ['about.html › people data', 'table', 2, 'From the people data the page gives search engines (schema.org).'],
+    ]);
+    assert.deepEqual(fromPeopleData(result), [
+      [
+        'person 1',
+        {
+          fullName: 'Ada Obi', firstName: 'Ada', lastName: 'Obi', email: 'ada@example.com', phone: '+2348031234567',
+          address: '12 Allen Avenue, Ikeja, Lagos', dateOfBirth: '1990-03-12', gender: 'Female', nationality: 'Nigeria',
+          occupation: 'Senior Engineer',
+        },
+      ],
+      ['person 2', { fullName: 'Chi Eze', firstName: 'Chi', lastName: 'Eze', email: 'chi@example.com' }],
+    ]);
+    // Not people of their own: a spouse (a detail of Ada's), a blog post's author with only a name, broken JSON.
+    assert.ok(!/Emeka|Blog Writer|Broken/.test(JSON.stringify(result.records)));
+  });
+
+  it('reads microdata people, leaving out the people inside them', async () => {
+    const html = `<html><body>
+      <div itemscope itemtype="https://schema.org/Person">
+        <h2 itemprop="name">Bola Ade</h2>
+        <p itemprop="jobTitle">Nurse</p>
+        <a itemprop="email" href="mailto:bola@example.com">Email Bola</a>
+        <meta itemprop="birthDate" content="1988-07-04">
+        <p itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
+          <span itemprop="streetAddress">5 Broad Street</span>, <span itemprop="addressLocality">Lagos</span>
+        </p>
+        <div itemprop="spouse" itemscope itemtype="https://schema.org/Person">
+          Married to <span itemprop="name">Tunde Ade</span>, <span itemprop="telephone">0803 000 1111</span>
+        </div>
+      </div>
+      <div itemscope itemtype="https://schema.org/Person"><span itemprop="name">Name Only</span></div>
+    </body></html>`;
+    const result = await extractFiles([file('nurse.html', html)], { fields });
+    assert.deepEqual(fromPeopleData(result), [
+      ['person 1', { fullName: 'Bola Ade', email: 'bola@example.com', address: '5 Broad Street, Lagos', dateOfBirth: '1988-07-04', occupation: 'Nurse' }],
+    ]);
+  });
+
+  it('gives each person once when a page describes them both ways', async () => {
+    const both = `<html><head>${jsonLd({ '@type': 'Person', name: 'Ada Obi', email: 'ada@example.com' })}</head><body>
+      <div itemscope itemtype="https://schema.org/Person"><span itemprop="name">Ada Obi</span>
+      <span itemprop="email">ada@example.com</span></div></body></html>`;
+    const result = await extractFiles([file('ada.html', both)], { fields: ['fullName', 'email'] });
+    assert.deepEqual(fromPeopleData(result), [['person 1', { fullName: 'Ada Obi', email: 'ada@example.com' }]]);
+  });
+
+  it('works for links too', async () => {
+    const fetch = async () => new Response(page, { headers: { 'content-type': 'text/html' } });
+    const result = await extractUrls(['https://example.com/about'], { fields: ['fullName', 'email'], deps: { fetch } });
+    assert.deepEqual(result.documents.map((d) => d.name), ['example.com/about', 'example.com/about › people data']);
+    assert.deepEqual(result.people, [
+      { fullName: 'Ada Obi', email: 'ada@example.com' },
+      { fullName: 'Chi Eze', email: 'chi@example.com' },
+    ]);
+  });
+});
+
 describe('Word documents', () => {
   it('reads paragraphs and tables', async () => {
     const doc = new Document({

@@ -13,6 +13,11 @@
   - [x] 5.4 Documents read, "run again" hint, finishing touches
 - [x] **6. AI mode** *(stop: short explainer)*
 - [x] **7. README, polish, full verification**
+- [ ] **8. Reading more of the web** *(a stop after each step)*
+  - [x] 8.1 The people data pages give search engines (schema.org)
+  - [ ] 8.2 Pages built by JavaScript: a warning, then a browser engine set up from a button
+  - [ ] 8.3 Following links on the same site
+  - [ ] 8.4 README, PLAN and the full check
 
 **Changes since the plan was approved**
 - Excel: npm 12 refuses packages installed from URLs (`EALLOWREMOTE`), so SheetJS's CDN build can't be used. The app uses **read-excel-file** instead (maintained, on the npm registry). It reads `.xlsx` only. Old `.xls` and `.ods` files get a clear "save as .xlsx or .csv" message. Test fixtures use its companion **write-excel-file**.
@@ -75,6 +80,13 @@
   - Node **22.12 or newer** (`engines` in `package.json`): concurrently 10 and Vite 8 need it.
   - The `/api/meta` test compares with the list of built-in fields instead of the number 17, so adding a field doesn't break it.
   - `npm run samples` writes the same content each time, but the Word, Excel and PDF files store the time they were written, so git sees them as changed.
+- Phase 8, agreed on 8 Dec 2026 (the detailed plan is in the phase 8 plan file):
+  - **Why:** the Links tab read only the page it was given. It missed the people data many sites give search engines, found nothing on pages built by JavaScript, and couldn't follow a staff list to each person's page.
+  - **Decided:** read the schema.org people data; warn about JavaScript pages, then offer a browser engine that is downloaded only when you click **Set up** in the app (about 13 MB when Chrome or Edge is installed, over 100 MB otherwise); follow links on the same site only, one level deep, at most 30 pages per link, one request at a time, and never pages the site's robots.txt rules out. Social media and sites that need a login are left out.
+  - **Sizes checked on npm:** `robots-parser` 0.1 MB and `playwright-core` 13.3 MB, neither with dependencies. `puppeteer` was turned down: it always downloads Chrome.
+  - People data, details settled while building (8.1):
+    - Both forms are read: JSON-LD blocks and microdata attributes. The properties become a table whose headings are field labels (`telephone` → Phone, `birthDate` → Date of birth, `jobTitle` → Occupation…), named "<page> › people data", one "person N" per row.
+    - A person needs a name and at least one other detail, so a blog post's `author` with only a name isn't one. People inside a person (a spouse, a parent) are that person's details, not people of their own. Someone described both ways is listed once.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -149,7 +161,7 @@ inputs (files · pasted text · URLs)
   - `json` (finds the first array of objects, nested ones included, and flattens keys like `contact.email`; a single object becomes one row; anything else becomes text)
   - `pdf` (unpdf `getDocumentProxy` + `extractText({ mergePages: true })`, page cap, `maxImageSize` cap; with **no text layer** it becomes a `visual` document that only AI mode can read)
   - `docx` (mammoth `convertToHtml`, then the HTML adapter, so Word tables survive)
-  - `html` (cheerio; drops script and style, keeps line breaks between block elements; classifies tables, below)
+  - `html` (cheerio; drops script and style, keeps line breaks between block elements; classifies tables, below; schema.org people become their own table, `structured.js`)
   - `image` (.png .jpg .jpeg .webp .gif becomes a `visual` document for AI mode, 5 MB cap)
 - **HTML/Word tables:** a *key-value* table (mostly field labels in the first column, 2 or 4 columns) becomes `Label: value` text lines. A *records* table (header row) becomes a table document. Anything else becomes text.
 - **Shared table helper:**

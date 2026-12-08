@@ -6,11 +6,13 @@
 //   a list of people        -> its own table document, one record per row
 //   a "Label | Value" form  -> "Label: value" lines in the text
 //   anything else (layout)  -> read as part of the text
+// The people data the page gives search engines (schema.org) becomes a table too.
 
 import { load } from 'cheerio';
 import { isKeyValueTable, isRecordsTable, keyValueText } from '../extract/rules/table.js';
 import { decodeText } from '../lib/decode.js';
 import { failedDocument, tableDocument, textDocument } from './documents.js';
+import { peopleFromStructuredData } from './structured.js';
 import { normalizeGrid } from './tables.js';
 
 const SKIP = new Set([
@@ -77,8 +79,8 @@ function tidy(text) {
 }
 
 /**
- * Turn an HTML page into documents: the page's text, plus one table document
- * for each table that lists people.
+ * Turn an HTML page into documents: the page's text, one table document for
+ * each table that lists people, and one for the page's schema.org people.
  */
 export function htmlToDocuments(name, html, sourceType, ctx) {
   const $ = load(html);
@@ -132,9 +134,17 @@ export function htmlToDocuments(name, html, sourceType, ctx) {
   }
 
   const text = tidy(render($.root()[0]));
+  const people = peopleFromStructuredData($);
   const documents = [];
-  if (text || !tables.length) documents.push(textDocument(name, text, sourceType));
+  if (text || (!tables.length && !people)) documents.push(textDocument(name, text, sourceType));
   tables.forEach((table, i) => documents.push(tableDocument(`${name} › table ${i + 1}`, table, sourceType)));
+  if (people) {
+    documents.push(
+      tableDocument(`${name} › people data`, people, sourceType, {
+        note: 'From the people data the page gives search engines (schema.org).',
+      }),
+    );
+  }
   return documents;
 }
 
