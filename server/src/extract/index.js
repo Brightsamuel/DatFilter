@@ -5,6 +5,7 @@ import { aiAvailable } from '../config.js';
 import { resolveFields } from '../fields/index.js';
 import { readFile, readPastedText } from '../sources/index.js';
 import { readUrl } from '../sources/url.js';
+import { AiProblem, extractWithAi, startAi } from './ai.js';
 import { buildLabelMatcher } from './rules/labels.js';
 import { extractWithRules } from './rules/index.js';
 
@@ -40,12 +41,14 @@ function publicDocument(doc) {
  * @param {string[]} request.fields selected field keys
  * @param {object[]} request.customFields
  * @param {{ mode: 'rules'|'ai', recordMode: 'auto'|'single', dateOrder: 'DMY'|'MDY' }} request.options
- * @param {object} [deps] injectable helpers for tests: { today, fetch, aiClient }
+ * @param {object} [deps] injectable helpers: { today, fetch, aiClient } for tests, and
+ *   { signal }, which is aborted when the browser cancels (so AI requests stop too)
  */
 export async function runExtraction(request, deps = {}) {
   const started = Date.now();
   const warnings = [];
   const { files = [], text = '', urls = [], fields, customFields = [], options } = request;
+  const aiMode = options.mode === 'ai';
 
   const resolved = resolveFields(fields, customFields, warnings);
   const ctx = {
@@ -57,6 +60,7 @@ export async function runExtraction(request, deps = {}) {
     today: deps.today ?? new Date(),
     warnings,
     deps,
+    ai: aiMode ? startAi(deps) : null,
   };
 
   // 1. Read every input into documents. Links are downloaded side by side.
@@ -70,7 +74,7 @@ export async function runExtraction(request, deps = {}) {
 
   // Images and scanned PDFs have no text: only AI mode can read them.
   for (const doc of documents) {
-    if (doc.status === 'ok' && doc.kind === 'visual' && options.mode !== 'ai') {
+    if (doc.status === 'ok' && doc.kind === 'visual' && !aiMode) {
       doc.status = 'needs-ai';
       doc.message = aiAvailable()
         ? 'Only AI mode can read images and scans. Switch to AI mode and run again.'
@@ -78,23 +82,30 @@ export async function runExtraction(request, deps = {}) {
     }
   }
 
-  // 2. Extract records from each readable document.
-  const records = [];
-  for (const doc of documents) {
-    if (doc.status !== 'ok') continue;
+  // 2. Extract records from each readable document. In AI mode, text and images go
+  //    to Claude (several at once); tables keep being read by their columns.
+  const extractOne = async (doc) => {
+    if (doc.status !== 'ok') return [];
     try {
-      const found = extractWithRules(doc, ctx);
+      const found = aiMode && doc.kind !== 'table' ? await extractWithAi(doc, ctx) : extractWithRules(doc, ctx);
       found.forEach((record, i) => {
         record.id = `${doc.id}-r${i + 1}`;
       });
       doc.recordCount = found.length;
-      records.push(...found);
+      return found;
     } catch (error) {
-      doc.status = 'error';
-      doc.message = `Extraction failed: ${error.message}`;
-      console.error(error);
+      if (error instanceof AiProblem) {
+        doc.status = error.status;
+        doc.message = error.message;
+      } else {
+        doc.status = 'error';
+        doc.message = `Extraction failed: ${error.message}`;
+        console.error(error);
+      }
+      return [];
     }
-  }
+  };
+  const records = (await Promise.all(documents.map(extractOne))).flat();
 
   return {
     documents: documents.map(publicDocument),

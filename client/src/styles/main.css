@@ -543,6 +543,10 @@ code {
   font-size: 0.875rem;
 }
 
+.notice > p + p {
+  margin-top: 0.375rem;
+}
+
 ul.notice {
   padding-left: 1.75rem;
 }

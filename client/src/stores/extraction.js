@@ -46,6 +46,7 @@ export const useExtractionStore = defineStore('extraction', () => {
   // so later changes to the fields and options can be compared with it.
   const used = shallowRef(null);
   const runCount = ref(0); // goes up with each finished run, so a component can start afresh for it
+  const runningMode = ref(''); // the method of the run going on now ('rules' or 'ai'), '' when none is
   let controller = null; // lets "Cancel" stop the request
 
   const inputCount = computed(() => files.value.length + urls.value.length + (text.value.trim() ? 1 : 0));
@@ -137,6 +138,7 @@ export const useExtractionStore = defineStore('extraction', () => {
     const asked = JSON.parse(
       JSON.stringify({ fields: fields.selectedKeys, customFields: fields.customSpecs, options: options.value }),
     );
+    runningMode.value = asked.options.mode;
     try {
       result.value = await extract(
         { files: files.value, text: text.value, urls: urls.value, ...asked },
@@ -154,6 +156,7 @@ export const useExtractionStore = defineStore('extraction', () => {
       }
     } finally {
       controller = null;
+      runningMode.value = '';
     }
   }
 
@@ -169,7 +172,7 @@ export const useExtractionStore = defineStore('extraction', () => {
   }
 
   return {
-    files, text, urls, notices, options, status, error, result, used, runCount,
+    files, text, urls, notices, options, status, error, result, used, runCount, runningMode,
     inputCount, blocker, canRun, documents, records, warnings, stats, changes,
     addFiles, removeFile, addUrls, removeUrl, clearInputs, run, cancel, clearResults,
   };

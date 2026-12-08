@@ -41,9 +41,14 @@ const hasTable = computed(() => extraction.status === 'done' && extraction.recor
 // Print… in the Export menu, and Ctrl+P: the print view is added while printing.
 const { printing, print } = usePrinting();
 
+/** What the spinner says. Claude takes longer than the rules, so it says so. */
+const runningText = computed(() =>
+  extraction.runningMode === 'ai' ? 'Claude is reading your documents…' : 'Reading your documents…',
+);
+
 /** Read aloud by screen readers when it changes (see the live region in the template). */
 const announcement = computed(() => {
-  if (extraction.status === 'running') return 'Reading your documents…';
+  if (extraction.status === 'running') return runningText.value;
   if (extraction.status === 'done' && extraction.result) {
     // "Found 12 people in 3 documents. 1 needs AI."
     const tallies = documentTallies(extraction.documents).map((t) => t.text);
@@ -143,7 +148,10 @@ watch(
 
         <div v-if="extraction.status === 'running'" class="placeholder">
           <span class="spinner" aria-hidden="true" />
-          Reading your documents…
+          <p>{{ runningText }}</p>
+          <p v-if="extraction.runningMode === 'ai'" class="muted small">
+            This can take a minute or two. Cancel stops the requests to Anthropic too.
+          </p>
         </div>
 
         <div v-else-if="extraction.status === 'error'" class="notice notice--error" role="alert">

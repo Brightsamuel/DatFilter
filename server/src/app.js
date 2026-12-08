@@ -80,7 +80,14 @@ export function createApp(deps = {}) {
     if (!files.length && !payload.text.trim() && !payload.urls.length) {
       throw new BadRequestError('Add at least one file, some text or a link.');
     }
-    res.json(await runExtraction({ files, ...payload }, deps));
+    // When the browser goes away before the answer is sent (Cancel), stop the work,
+    // so AI requests that nobody will see aren't paid for.
+    const cancelled = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) cancelled.abort();
+    });
+    const result = await runExtraction({ files, ...payload }, { ...deps, signal: cancelled.signal });
+    if (!cancelled.signal.aborted) res.json(result);
   });
 
   app.use('/api', (req, res) => {

@@ -11,7 +11,7 @@
   - [x] 5.2 Column order: drag a heading, or the Columns panel
   - [x] 5.3 Download (CSV, Excel, JSON), copy, print
   - [x] 5.4 Documents read, "run again" hint, finishing touches
-- [ ] **6. AI mode** *(stop: short explainer)*
+- [x] **6. AI mode** *(stop: short explainer)*
 - [ ] **7. README, polish, full verification**
 
 **Changes since the plan was approved**
@@ -58,6 +58,16 @@
     - Badges: Read, Nothing found (an empty file, or a file read with no one in it), Can't read, Error, Needs AI. A file read with no one in it opens its preview by itself.
     - The list is made afresh for each run (a new `:key`), so every `<details>` starts open or closed by those rules, not as it was left.
     - The hint counts fields selected after the run, edited custom fields that are still selected, and changed options. Unticking a field or moving a column isn't a change. Sources added after the run aren't counted, as planned. When nothing can run (no sources), "Run again" is disabled and says why.
+- AI mode, details settled while building (phase 6, 8 Dec 2026):
+  - The answer's schema makes every field a **required plain string**, `""` when the document doesn't say. "String or null" counts as a union type, and the API allows at most 16 per request (and 24 optional fields): a full form plus custom fields has more.
+  - The model is asked for the selected fields **plus the ones they're worked out from** (date of birth for age, first and last name for full name) and told never to work anything out itself. The server derives as in rules mode.
+  - Built-in fields are described to the model by their label and usual labels only. Their descriptions were written for people ("Date of birth as YYYY-MM-DD") and would contradict "copy values as written". A custom field's own description and pattern are passed on.
+  - `max_tokens` is **64 000** (not 32 000): answers are streamed, and an answer repeats every field name for each person. A part whose answer still doesn't fit is split in two and asked once more. An image or scan can't be split, so it gets an error.
+  - A long text whose parts don't all succeed keeps the people from the parts that did, and says which parts failed. In "one person per document" mode the parts' answers are put back together into one person.
+  - Where a value is written word for word in the text (case and spacing ignored) it gets **high** confidence and the line around it as its snippet; otherwise **medium**. So everything read from an image or scan has a dot. The hover text says which.
+  - A document Claude declines gets the badge **AI declined** (counted with "can't be read"). When the fallback model read it instead, its note says so.
+  - **Cancel reaches Anthropic:** when the browser goes away, the server aborts the AI requests still running and starts no more. While AI mode runs, the results say "Claude is reading your documents… This can take a minute or two."
+  - `AI_EFFORT` accepts low, medium, high, xhigh and max; anything else counts as low.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -180,13 +190,14 @@ inputs (files · pasted text · URLs)
 ## AI extractor (optional, `server/src/extract/ai.js`)
 - Enabled only when `ANTHROPIC_API_KEY` is set. `server/.env` also supports `ANTHROPIC_MODEL` (default `claude-opus-5-5`) and `AI_EFFORT` (default `low`, which suits extraction).
 - Text documents are split into ~60 k-character chunks on line boundaries, never silently truncated. Images are sent as image blocks and scanned PDFs as document blocks. **Tables keep using column matching**: they're already structured, and sending them to AI would be costly. The UI says this.
-- Request: `client.beta.messages.stream({ model, max_tokens: 32000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort, format: { type: 'json_schema', schema } }, system, messages }).finalMessage()`. Thinking is left at the model default (adaptive).
+- Request: `client.beta.messages.stream({ model, max_tokens: 64000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort, format: { type: 'json_schema', schema } }, system, messages }, { signal }).finalMessage()`. Thinking is left at the model default (adaptive).
   - **Refusal fallback is on**: if the model declines, the API reruns the request on Anthropic's recommended fallback model.
-- The schema is built from the selected fields: `{ records: [{ <key>: string | null }] }`, with `additionalProperties: false` and every key required.
+- The schema is built from the selected fields (and the fields they're derived from): `{ records: [{ <key>: string }] }`, `""` meaning "not stated", with `additionalProperties: false` and every key required.
 - The prompt tells the model to extract only explicitly stated values, never infer, and make one record per subject person, with referees and guarantors excluded.
 - `stop_reason` is checked:
-  - `refusal`: the document is marked "AI declined"
+  - `refusal` (after the fallback, if any, declined too): the document gets status `declined`, shown as "AI declined"
   - `max_tokens`: the chunk is split and retried once
+- All text blocks of the answer are joined before parsing: when the fallback takes over part-way through a streamed answer, the rest comes in a second text block.
 - SDK typed errors become per-document messages (bad key, rate limited, …). At most 3 documents are processed at once.
 - Each value goes through the same `normalize()` as the rules extractor. Confidence is **high** if the value appears verbatim in the source, otherwise medium; method is `ai`. Server-side derivations (such as age) still apply.
 - When AI mode is selected, the UI shows a one-line notice that document contents are sent to Anthropic's API, since this is personal data.

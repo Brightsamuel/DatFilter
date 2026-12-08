@@ -21,6 +21,8 @@ export function documentStatus(doc) {
       return { label: 'Can’t read', tone: 'warning' };
     case 'needs-ai':
       return { label: 'Needs AI', tone: 'info' };
+    case 'declined':
+      return { label: 'AI declined', tone: 'warning' };
     default:
       return { label: 'Error', tone: 'error' };
   }

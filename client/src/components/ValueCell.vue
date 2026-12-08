@@ -23,6 +23,11 @@ const HOW = {
   derived: 'worked out from other fields',
   ai: 'read by AI',
 };
+/** AI values are checked against the document's text: that check sets their confidence. */
+const AI_CHECK = {
+  high: 'read by AI, and found word for word in the document',
+  medium: 'read by AI, but not found word for word in the document’s text',
+};
 
 const found = computed(() => hasValue(cell));
 const confidence = computed(() => cell?.confidence ?? 'high');
@@ -32,7 +37,8 @@ const others = computed(() => (found.value ? (cell.alternatives ?? []) : []));
 const details = computed(() => {
   if (!found.value) return undefined;
   const level = `${confidence.value[0].toUpperCase()}${confidence.value.slice(1)}`;
-  const lines = [`${level} confidence: ${HOW[cell.method] ?? 'found by the extractor'}.`];
+  const how = (cell.method === 'ai' && AI_CHECK[confidence.value]) || HOW[cell.method] || 'found by the extractor';
+  const lines = [`${level} confidence: ${how}.`];
   if (cell.snippet) lines.push(`From: “${cell.snippet}”`);
   if (others.value.length) lines.push(`Also found: ${others.value.join(' · ')}`);
   return lines.join('\n');

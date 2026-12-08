@@ -21,6 +21,7 @@ describe('documents', () => {
     assert.deepEqual(documentStatus(doc('empty')), { label: 'Nothing found', tone: 'muted' });
     assert.deepEqual(documentStatus(doc('unsupported')), { label: 'Can’t read', tone: 'warning' });
     assert.deepEqual(documentStatus(doc('needs-ai')), { label: 'Needs AI', tone: 'info' });
+    assert.deepEqual(documentStatus(doc('declined')), { label: 'AI declined', tone: 'warning' });
     assert.deepEqual(documentStatus(doc('error')), { label: 'Error', tone: 'error' });
     assert.deepEqual(documentStatus(doc('something new')), { label: 'Error', tone: 'error' });
   });
@@ -29,6 +30,7 @@ describe('documents', () => {
     assert.equal(hasProblem(doc('ok')), false);
     assert.equal(hasProblem(doc('empty')), false);
     assert.equal(hasProblem(doc('needs-ai')), true);
+    assert.equal(hasProblem(doc('declined')), true);
     assert.equal(hasProblem(doc('error')), true);
     assert.equal(foundNoOne(doc('ok')), true);
     assert.equal(foundNoOne(doc('ok', { recordCount: 1 })), false);
@@ -59,11 +61,12 @@ describe('documents', () => {
       doc('error'),
       doc('error'),
       doc('unsupported'),
+      doc('declined'),
     ];
     assert.deepEqual(documentTallies(documents), [
       { tone: 'muted', text: '2 with nothing found' },
       { tone: 'info', text: '1 needs AI' },
-      { tone: 'warning', text: '1 can’t be read' },
+      { tone: 'warning', text: '2 can’t be read' },
       { tone: 'error', text: '2 errors' },
     ]);
     assert.deepEqual(documentTallies([doc('ok', { recordCount: 1 })]), []);

@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true });
 
 const MB = 1024 * 1024;
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 export const config = {
   port: Number(process.env.PORT) || 3001,
@@ -29,10 +30,14 @@ export const config = {
   ai: {
     model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
     // Extraction is a straightforward task, so low effort keeps it quick and cheap.
-    effort: process.env.AI_EFFORT || 'low',
+    effort: EFFORTS.includes(process.env.AI_EFFORT) ? process.env.AI_EFFORT : 'low',
+    // Long texts are sent in parts of about this many characters (split at line ends).
     chunkChars: 60_000,
+    // Requests to Anthropic at once, across all the documents of a run.
     concurrency: 3,
-    maxTokens: 32_000,
+    // Room for the answer. Answers are streamed, so a long one doesn't time out;
+    // one that still doesn't fit is split in two and asked again.
+    maxTokens: 64_000,
   },
 };
 

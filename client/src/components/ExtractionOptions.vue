@@ -30,10 +30,13 @@ const id = useId();
       <p v-if="!ai.available" class="help">
         AI mode is off. To turn it on, put an <code>ANTHROPIC_API_KEY</code> in <code>server/.env</code> and restart the server.
       </p>
-      <p v-else-if="mode === 'ai'" class="notice notice--info">
-        Your documents will be sent to Anthropic’s API ({{ ai.model }}) to be read. Only use AI mode for data you’re allowed to
-        share that way.
-      </p>
+      <div v-else-if="mode === 'ai'" class="notice notice--info">
+        <p>
+          Text, photos and scans are sent to Anthropic’s API ({{ ai.model }}) to be read, and each run is charged to your
+          Anthropic account. Only use AI mode for data you’re allowed to share that way.
+        </p>
+        <p>Tables (spreadsheets, CSV, lists) are still read by their columns: that’s free and just as accurate.</p>
+      </div>
     </fieldset>
 
     <fieldset class="option-group">
