@@ -12,7 +12,7 @@
   - [x] 5.3 Download (CSV, Excel, JSON), copy, print
   - [x] 5.4 Documents read, "run again" hint, finishing touches
 - [x] **6. AI mode** *(stop: short explainer)*
-- [ ] **7. README, polish, full verification**
+- [x] **7. README, polish, full verification**
 
 **Changes since the plan was approved**
 - Excel: npm 12 refuses packages installed from URLs (`EALLOWREMOTE`), so SheetJS's CDN build can't be used. The app uses **read-excel-file** instead (maintained, on the npm registry). It reads `.xlsx` only. Old `.xls` and `.ods` files get a clear "save as .xlsx or .csv" message. Test fixtures use its companion **write-excel-file**.
@@ -68,6 +68,13 @@
   - A document Claude declines gets the badge **AI declined** (counted with "can't be read"). When the fallback model read it instead, its note says so.
   - **Cancel reaches Anthropic:** when the browser goes away, the server aborts the AI requests still running and starts no more. While AI mode runs, the results say "Claude is reading your documents… This can take a minute or two."
   - `AI_EFFORT` accepts low, medium, high, xhigh and max; anything else counts as low.
+- Phase 7, details settled while finishing (8 Dec 2026):
+  - `README.md` covers running it, settings, AI mode (cost, what is sent, the refusal fallback), how it works, and a map of where each Vue idea is used, with links to the lines.
+  - Its two how-to examples were run in a copy of the server before being written up, tests included: a built-in **Genotype** field and a **vCard** (`.vcf`) source.
+  - `npm run dev` now runs the server **API-only** (`--api-only`). Before, port 3001 served whatever `client/dist` an earlier build had left, which looked like the app but was out of date. The server's own address now says where the app is, or that it needs building, instead of "Cannot GET /".
+  - Node **22.12 or newer** (`engines` in `package.json`): concurrently 10 and Vite 8 need it.
+  - The `/api/meta` test compares with the list of built-in fields instead of the number 17, so adding a field doesn't break it.
+  - `npm run samples` writes the same content each time, but the Word, Excel and PDF files store the time they were written, so git sees them as changed.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -207,7 +214,7 @@ inputs (files · pasted text · URLs)
 - `GET /api/meta` returns `{ fields, presets, sources: [{ id, label, extensions }], ai: { available, model }, limits }`.
 - `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY } }`. It returns `{ documents: [{ id, name, sourceType, kind, status: ok|empty|unsupported|error, message, recordCount }], records, warnings, stats }`.
 - A failure in one document never fails the whole request. Errors return 400 for invalid input and 413 for files that are too large; Express 5 forwards errors from async handlers automatically.
-- In production (`npm start`) the server also serves `client/dist`, using the Express 5 catch-all `'/{*splat}'`. Port 3001, host 127.0.0.1.
+- In production (`npm start`) the server also serves `client/dist`, using the Express 5 catch-all `'/{*splat}'`. Port 3001, host 127.0.0.1. Under `npm run dev` it serves only the API: Vite serves the app.
 
 ## Vue client (`client/src/`)
 - `main.js` (createApp + Pinia), `App.vue`: a two-column layout (input and fields on the left, results on the right) that stacks on narrow screens.

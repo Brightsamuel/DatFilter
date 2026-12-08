@@ -161,7 +161,7 @@ watch(
         <div v-else-if="!extraction.result" class="placeholder">
           <p>Add some sources, choose your fields, then press <strong>Extract bio data</strong>.</p>
           <p class="muted small">
-            Want something to try? Run <code>npm run samples</code> and add the files from the <code>samples</code> folder.
+            Want something to try? Add the files in the <code>samples</code> folder: made-up people, one file of each kind.
           </p>
         </div>
 

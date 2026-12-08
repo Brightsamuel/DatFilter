@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { BUILTIN_FIELDS } from '../src/fields/builtins.js';
 import { TODAY } from './helpers.js';
 
 let server;
@@ -34,7 +38,7 @@ describe('GET /api/meta', () => {
     const res = await fetch(`${base}/api/meta`);
     assert.equal(res.status, 200);
     const meta = await res.json();
-    assert.equal(meta.fields.length, 17);
+    assert.equal(meta.fields.length, BUILTIN_FIELDS.length);
     assert.ok(meta.fields.every((f) => f.key && f.label && f.group && Array.isArray(f.aliases)));
     assert.deepEqual(meta.presets.find((p) => p.id === 'basic').fields, ['fullName', 'email', 'phone', 'age']);
     assert.equal(meta.defaultPreset, 'basic');
@@ -125,5 +129,50 @@ describe('POST /api/extract', () => {
   it('answers unknown API paths with 404', async () => {
     const res = await fetch(`${base}/api/nope`);
     assert.equal(res.status, 404);
+  });
+});
+
+describe('the address of the server itself', () => {
+  /** Start an app with these options, fetch a path, and stop it again. */
+  async function visit(options, path = '/') {
+    const app = createApp({ today: TODAY }, options);
+    const other = app.listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    try {
+      const res = await fetch(`http://127.0.0.1:${other.address().port}${path}`);
+      return { status: res.status, type: res.headers.get('content-type'), text: await res.text(), servesClient: app.locals.servesClient };
+    } finally {
+      other.close();
+    }
+  }
+
+  it('serves the built app, and its index.html for any page (npm start)', async () => {
+    const clientDir = await mkdtemp(join(tmpdir(), 'datfilter-build-'));
+    try {
+      await writeFile(join(clientDir, 'index.html'), '<!DOCTYPE html><title>DatFilter</title>');
+      for (const path of ['/', '/some/page']) {
+        const page = await visit({ clientDir }, path);
+        assert.equal(page.status, 200);
+        assert.match(page.text, /<title>DatFilter<\/title>/);
+        assert.equal(page.servesClient, true);
+      }
+    } finally {
+      await rm(clientDir, { recursive: true, force: true });
+    }
+  });
+
+  it('says to build the app first when there is no build', async () => {
+    const page = await visit({ clientDir: join(tmpdir(), 'datfilter-no-such-build') });
+    assert.equal(page.status, 200);
+    assert.match(page.type, /^text\/plain/);
+    assert.match(page.text, /isn’t built yet. Run “npm run build”/);
+    assert.equal(page.servesClient, false);
+  });
+
+  it('points to Vite during npm run dev, even when an old build exists', async () => {
+    const page = await visit({ serveClient: false });
+    assert.match(page.text, /the app is at http:\/\/localhost:5173/);
+    assert.equal(page.servesClient, false);
+    assert.equal((await visit({ serveClient: false }, '/api/meta')).status, 200, 'the API still answers');
   });
 });

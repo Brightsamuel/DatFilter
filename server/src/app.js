@@ -15,6 +15,7 @@ import { listSources } from './sources/index.js';
 import { parsePayload } from './validate.js';
 
 const MB = 1024 * 1024;
+const CLIENT_BUILD = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 export function getMeta() {
   return {
@@ -54,8 +55,12 @@ function errorHandler(error, req, res, next) {
 
 /**
  * @param {object} [deps] injectable helpers for tests: { today, fetch, aiClient }
+ * @param {object} [options]
+ * @param {boolean} [options.serveClient=true] serve the built Vue app too. `npm run dev`
+ *   turns it off: Vite serves the app then, and an old build here would only confuse.
+ * @param {string} [options.clientDir] where the built app is (client/dist)
  */
-export function createApp(deps = {}) {
+export function createApp(deps = {}, { serveClient = true, clientDir = CLIENT_BUILD } = {}) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -95,10 +100,19 @@ export function createApp(deps = {}) {
   });
 
   // After `npm run build`, serve the Vue app too, so `npm start` runs everything.
-  const dist = fileURLToPath(new URL('../../client/dist', import.meta.url));
-  if (existsSync(dist)) {
-    app.use(express.static(dist));
-    app.get('/{*splat}', (req, res) => res.sendFile('index.html', { root: dist }));
+  // Otherwise the address says where the app is, rather than "Cannot GET /".
+  app.locals.servesClient = serveClient && existsSync(clientDir);
+  if (app.locals.servesClient) {
+    app.use(express.static(clientDir));
+    app.get('/{*splat}', (req, res) => res.sendFile('index.html', { root: clientDir }));
+  } else {
+    app.get('/', (req, res) => {
+      res.type('text').send(
+        serveClient
+          ? 'DatFilter’s server is running, but the app isn’t built yet. Run “npm run build”, then start the server again.'
+          : 'This is DatFilter’s server. While “npm run dev” runs, the app is at http://localhost:5173 (the address Vite shows).',
+      );
+    });
   }
 
   app.use(errorHandler);

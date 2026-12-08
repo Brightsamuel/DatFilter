@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "description": "DatFilter: pull bio data (name, email, age, ...) out of any document you give it. Vue 3 frontend + Node backend.",
+  "engines": {
+    "node": ">=22.12"
+  },
   "workspaces": [
     "server",
     "client"

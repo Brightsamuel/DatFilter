@@ -1,7 +1,7 @@
 // What the results table shows: the columns in your order, and the rows after
 // merging duplicates, the ★ filter, the search and the sort, a page at a time.
-// The table, the toolbar and the pager all read from here (and later the export
-// menu and the print view will too), so they always agree.
+// The table, the toolbar, the pager, the export menu and the print view all
+// read from here, so they always agree.
 
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
