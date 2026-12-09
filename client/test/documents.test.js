@@ -9,6 +9,7 @@ import {
   listNames,
   readAs,
   runSummary,
+  setupSize,
   webLink,
 } from '../src/utils/documents.js';
 
@@ -21,6 +22,7 @@ describe('documents', () => {
     assert.deepEqual(documentStatus(doc('empty')), { label: 'Nothing found', tone: 'muted' });
     assert.deepEqual(documentStatus(doc('unsupported')), { label: 'Can’t read', tone: 'warning' });
     assert.deepEqual(documentStatus(doc('needs-ai')), { label: 'Needs AI', tone: 'info' });
+    assert.deepEqual(documentStatus(doc('needs-browser')), { label: 'Needs browser', tone: 'info' });
     assert.deepEqual(documentStatus(doc('declined')), { label: 'AI declined', tone: 'warning' });
     assert.deepEqual(documentStatus(doc('error')), { label: 'Error', tone: 'error' });
     assert.deepEqual(documentStatus(doc('something new')), { label: 'Error', tone: 'error' });
@@ -30,6 +32,7 @@ describe('documents', () => {
     assert.equal(hasProblem(doc('ok')), false);
     assert.equal(hasProblem(doc('empty')), false);
     assert.equal(hasProblem(doc('needs-ai')), true);
+    assert.equal(hasProblem(doc('needs-browser')), true);
     assert.equal(hasProblem(doc('declined')), true);
     assert.equal(hasProblem(doc('error')), true);
     assert.equal(foundNoOne(doc('ok')), true);
@@ -42,6 +45,7 @@ describe('documents', () => {
     assert.equal(readAs(doc('ok', { kind: 'text' })), 'text');
     assert.equal(readAs(doc('needs-ai', { kind: 'visual' })), 'an image or scan');
     assert.equal(readAs(doc('error', { kind: 'none' })), '');
+    assert.equal(readAs(doc('needs-browser', { kind: 'text' })), ''); // its text didn't come with it
   });
 
   test('only http and https addresses become links', () => {
@@ -58,18 +62,31 @@ describe('documents', () => {
       doc('ok'),
       doc('empty'),
       doc('needs-ai'),
+      doc('needs-browser'),
+      doc('needs-browser'),
       doc('error'),
       doc('error'),
       doc('unsupported'),
       doc('declined'),
     ];
     assert.deepEqual(documentTallies(documents), [
-      { tone: 'muted', text: '2 with nothing found' },
-      { tone: 'info', text: '1 needs AI' },
-      { tone: 'warning', text: '2 can’t be read' },
-      { tone: 'error', text: '2 errors' },
+      { key: 'muted', tone: 'muted', text: '2 with nothing found' },
+      { key: 'needs-ai', tone: 'info', text: '1 needs AI' },
+      { key: 'needs-browser', tone: 'info', text: '2 need the browser' },
+      { key: 'warning', tone: 'warning', text: '2 can’t be read' },
+      { key: 'error', tone: 'error', text: '2 errors' },
     ]);
     assert.deepEqual(documentTallies([doc('ok', { recordCount: 1 })]), []);
+  });
+
+  test('what setting up the browser engine downloads, in words', () => {
+    assert.deepEqual(setupSize({ downloadMB: 13, browserDownload: false }), { text: 'about 13 MB', short: '13 MB' });
+    assert.deepEqual(setupSize({ downloadMB: 13, browserDownload: true }), {
+      text: 'about 13 MB, plus a browser of over 100 MB',
+      short: 'over 113 MB',
+    });
+    assert.deepEqual(setupSize({ downloadMB: 0, browserDownload: true }), { text: 'a browser of over 100 MB', short: 'over 100 MB' });
+    assert.deepEqual(setupSize({ downloadMB: 0, browserDownload: false }), { text: '', short: '' });
   });
 });
 

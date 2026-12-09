@@ -78,9 +78,32 @@ function tidy(text) {
     .trim();
 }
 
+// The element that apps built with React, Vue, Next, Nuxt, Gatsby, Angular or Blazor fill in.
+const APP_ROOTS = '#root, #app, #__next, #__nuxt, #___gatsby, app-root';
+const LITTLE_TEXT = 200; // characters: a page with more than this sent its text
+const NEXT_TO_NOTHING = 20; // characters: "Loading…", or nothing at all
+
+/**
+ * A page that its scripts build in the browser: the HTML that arrives has little
+ * text, plus a sign of an app waiting to run: an app element that is empty or
+ * just says "Loading…", a "please turn on JavaScript" notice, or next to no text
+ * but scripts. An app element that holds more was filled in by the site already.
+ */
+function looksBuiltByScript($, text) {
+  if (text.length >= LITTLE_TEXT) return false;
+  const roots = $(APP_ROOTS).toArray();
+  if (roots.length) return roots.some((element) => $(element).text().trim().length < NEXT_TO_NOTHING);
+  const noscript = $('noscript').text();
+  if (/javascript/i.test(`${noscript} ${text}`) || /\bJS\b/.test(noscript)) return true;
+  // Programs only: not data blocks such as <script type="application/ld+json">.
+  const programs = $('script').filter((_, script) => /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i.test((script.attribs.type ?? '').trim()));
+  return text.length < NEXT_TO_NOTHING && programs.length > 0;
+}
+
 /**
  * Turn an HTML page into documents: the page's text, one table document for
  * each table that lists people, and one for the page's schema.org people.
+ * A web page that looks built by JavaScript gets `builtByScript: true` on its text.
  */
 export function htmlToDocuments(name, html, sourceType, ctx) {
   const $ = load(html);
@@ -136,7 +159,11 @@ export function htmlToDocuments(name, html, sourceType, ctx) {
   const text = tidy(render($.root()[0]));
   const people = peopleFromStructuredData($);
   const documents = [];
-  if (text || (!tables.length && !people)) documents.push(textDocument(name, text, sourceType));
+  if (text || (!tables.length && !people)) {
+    // A page that sent a list of people, or people data, sent its content.
+    const builtByScript = sourceType === 'html' && !tables.length && !people && looksBuiltByScript($, text);
+    documents.push(textDocument(name, text, sourceType, builtByScript ? { builtByScript } : {}));
+  }
   tables.forEach((table, i) => documents.push(tableDocument(`${name} › table ${i + 1}`, table, sourceType)));
   if (people) {
     documents.push(

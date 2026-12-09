@@ -4,16 +4,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createApp } from '../src/app.js';
+import { createApp, isLoopback } from '../src/app.js';
 import { BUILTIN_FIELDS } from '../src/fields/builtins.js';
-import { TODAY } from './helpers.js';
+import { stubBrowser, TODAY } from './helpers.js';
 
 let server;
 let base;
 
 before(async () => {
   delete process.env.ANTHROPIC_API_KEY; // these tests expect AI mode to be off
-  server = createApp({ today: TODAY }).listen(0, '127.0.0.1');
+  server = createApp({ today: TODAY, browser: stubBrowser() }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -43,7 +43,66 @@ describe('GET /api/meta', () => {
     assert.deepEqual(meta.presets.find((p) => p.id === 'basic').fields, ['fullName', 'email', 'phone', 'age']);
     assert.equal(meta.defaultPreset, 'basic');
     assert.equal(meta.ai.available, false);
+    assert.equal(meta.browser.state, 'missing');
     assert.ok(meta.sources.some((s) => s.id === 'text'));
+  });
+});
+
+describe('the browser engine', () => {
+  /** A browser engine that goes from 'missing' to 'installing' when set up. */
+  function fakeEngine() {
+    let state = 'missing';
+    const engine = {
+      setups: 0,
+      status: () => ({
+        state, engine: 'Chrome', downloadMB: 13, browserDownload: false,
+        step: state === 'installing' ? 'Downloading the browser engine (about 13 MB)…' : '', message: '', extra: 'not sent',
+      }),
+      startSetup() {
+        engine.setups += 1;
+        state = 'installing';
+      },
+      render: async () => assert.fail('not used here'),
+    };
+    return engine;
+  }
+
+  async function withApp(engine, use) {
+    const other = createApp({ today: TODAY, browser: engine }).listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    try {
+      return await use(`http://127.0.0.1:${other.address().port}`);
+    } finally {
+      other.close();
+    }
+  }
+
+  it('is set up only when asked in JSON, and reports how it’s going', async () => {
+    const engine = fakeEngine();
+    await withApp(engine, async (url) => {
+      assert.equal((await (await fetch(`${url}/api/meta`)).json()).browser.state, 'missing');
+
+      // What another website could send without the browser asking this server first.
+      for (const body of [new URLSearchParams({ go: '1' }), 'go', form({})]) {
+        const res = await fetch(`${url}/api/browser/setup`, { method: 'POST', body });
+        assert.equal(res.status, 415);
+      }
+      assert.equal(engine.setups, 0);
+
+      const res = await fetch(`${url}/api/browser/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(res.status, 202);
+      assert.equal(engine.setups, 1);
+      const status = await (await fetch(`${url}/api/browser`)).json();
+      assert.deepEqual(status, {
+        state: 'installing', engine: 'Chrome', downloadMB: 13, browserDownload: false,
+        step: 'Downloading the browser engine (about 13 MB)…', message: '',
+      });
+    });
+  });
+
+  it('can be set up only from this computer', () => {
+    for (const address of ['127.0.0.1', '127.0.0.2', '::1', '::ffff:127.0.0.1']) assert.ok(isLoopback(address), address);
+    for (const address of ['192.168.1.5', '::ffff:192.168.1.5', '10.0.0.1', 'fe80::1', '', undefined]) assert.ok(!isLoopback(address), address);
   });
 });
 

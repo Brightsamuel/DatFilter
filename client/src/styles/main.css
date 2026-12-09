@@ -1391,6 +1391,11 @@ ul.notice > li + li {
   gap: 0.125rem;
 }
 
+/* "These 2 pages are built by JavaScript… [Set up (13 MB)] [Not now]" */
+.browser-setup > .row {
+  margin-top: 0.625rem;
+}
+
 /* ── Dropdown panels (Columns, Export) ─────────────────────────────────── */
 
 .dropdown {

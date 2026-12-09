@@ -1,6 +1,7 @@
 <script setup>
 // What happened to each document in the last run: a badge, how it was read, how
 // many people were found, its note and messages, and a preview of what was read.
+// Pages built by JavaScript get the browser engine offered below the list.
 //
 // App gives this component a new :key for each run, so Vue throws the old one away
 // and makes a fresh one. That's why plain constants are enough below (setup runs
@@ -9,12 +10,15 @@
 import { useExtractionStore } from '../stores/extraction.js';
 import { documentStatus, documentTallies, foundNoOne, hasProblem, readAs, runSummary, webLink } from '../utils/documents.js';
 import { formatDuration, plural } from '../utils/format.js';
+import BrowserSetup from './BrowserSetup.vue';
 
 const extraction = useExtractionStore();
 const { documents, records, stats } = extraction.result;
 
 const summary = `${runSummary(extraction.result)} · ${formatDuration(stats.ms)}`;
 const tallies = documentTallies(documents); // "1 needs AI", "2 errors"…
+/** Pages built by JavaScript: the browser engine is offered for them. */
+const needBrowser = documents.filter((doc) => doc.status === 'needs-browser').length;
 /** The list starts open when a document couldn't be read, or no one was found at all. */
 const startOpen = documents.some(hasProblem) || records.length === 0;
 
@@ -40,7 +44,7 @@ const items = documents.map((doc) => {
     <details class="documents__details" :open="startOpen">
       <summary class="documents__summary">
         <span class="results-summary">{{ summary }}</span>
-        <span v-for="tally in tallies" :key="tally.tone" :class="`documents__tally documents__tally--${tally.tone}`">
+        <span v-for="tally in tallies" :key="tally.key" :class="`documents__tally documents__tally--${tally.tone}`">
           · {{ tally.text }}
         </span>
       </summary>
@@ -66,6 +70,8 @@ const items = documents.map((doc) => {
         </li>
       </ul>
     </details>
+
+    <BrowserSetup v-if="needBrowser" :count="needBrowser" />
 
     <ul v-if="extraction.warnings.length" class="notice notice--info">
       <li v-for="warning in extraction.warnings" :key="warning">{{ warning }}</li>

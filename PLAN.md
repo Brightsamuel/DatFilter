@@ -15,7 +15,7 @@
 - [x] **7. README, polish, full verification**
 - [ ] **8. Reading more of the web** *(a stop after each step)*
   - [x] 8.1 The people data pages give search engines (schema.org)
-  - [ ] 8.2 Pages built by JavaScript: a warning, then a browser engine set up from a button
+  - [x] 8.2 Pages built by JavaScript: a warning, then a browser engine set up from a button
   - [ ] 8.3 Following links on the same site
   - [ ] 8.4 README, PLAN and the full check
 
@@ -87,6 +87,15 @@
   - People data, details settled while building (8.1):
     - Both forms are read: JSON-LD blocks and microdata attributes. The properties become a table whose headings are field labels (`telephone` → Phone, `birthDate` → Date of birth, `jobTitle` → Occupation…), named "<page> › people data", one "person N" per row.
     - A person needs a name and at least one other detail, so a blog post's `author` with only a name isn't one. People inside a person (a spouse, a parent) are that person's details, not people of their own. Someone described both ways is listed once.
+  - Pages built by JavaScript, details settled while building (8.2):
+    - **Spotting one:** under 200 characters of text, plus an app element (`#root`, `#app`, `#__next`, `#__nuxt`, `#___gatsby`, `app-root`) that is empty or just says "Loading…" (under 20 characters), or a notice that JavaScript is needed, or under 20 characters of text and a script. An app element holding more was filled in by the site; a page that sent a people table or people data isn't flagged; `ld+json` blocks don't count as scripts.
+    - Only a page where no one was found is marked: a link gets **Needs browser**, with advice that suits the engine's state; an uploaded or pasted page only gets a note, because the browser needs its address. In AI mode such an empty page isn't sent to Claude.
+    - **The engine:** `server/src/browser/` (`engine.js` finds Chrome, Edge or Chromium and installs; `render.js` reads pages; `index.js` holds the setup's progress). `playwright-core` 1.65.2 goes into `browser-engine/` (ignored by git) through npm's own script run by Node, with npm's script settings removed so it doesn't install into the project. `BROWSER_PATH` in `server/.env` picks another browser.
+    - `POST /api/browser/setup` accepts only JSON (another website can't send that without this server agreeing) and only from this computer; `GET /api/browser` reports progress, which the app asks for every second.
+    - **Reading a page:** one shared browser, closed after a minute without work and when the server stops or restarts; a private window per page; images, video and fonts skipped; every request and WebSocket checked like a link, including where a site's name points (`checkAddress`). A redirect inside the page isn't seen by that check: Chrome's own protection for this computer and the local network covers it.
+    - **Faster:** it waits from the moment the page's own scripts have run (DOMContentLoaded), then up to 5 s for its requests to settle, not for "load", which waits for other sites' analytics too. On TodoMVC's React demo that took a read from 12–23 s to 8–10 s on this connection.
+    - Also fixed: "Recognised from its content as …" no longer appears when the type the website sent already said so, which was on every link.
+    - **Checked for real** (9 Dec 2026): "Set up (13 MB)" downloaded 13.3 MB in 12–16 s and used the installed Chrome (no browser downloaded); TodoMVC's React demo was marked, then read; restarting the server and a minute idle both closed the engine's Chrome; deleting `browser-engine/` put the app back to "not set up".
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -171,6 +180,7 @@ inputs (files · pasted text · URLs)
   - http/https only, 15 s timeout, 10 MB cap, at most 5 redirects.
   - Rejects `localhost` and private-IP hosts given as literals.
   - Routed by response `Content-Type`, then by the URL's extension.
+  - A page built by JavaScript (`looksBuiltByScript` in `html.js`) is read again with the browser engine when it's set up (`server/src/browser/`); otherwise its status is `needs-browser`.
 - **Pasted text** is named "Pasted text" and recognised by its content (JSON, CSV/TSV, a web page's source); anything else becomes a `text` document.
 - **Limits** live in `server/src/config.js`: 20 files of up to 20 MB each, 2 M pasted characters, 10 URLs, 500 PDF pages, 50 k table rows.
 
@@ -223,16 +233,18 @@ inputs (files · pasted text · URLs)
 - Execution starts by confirming the SDK 1.x method names in `node_modules`.
 
 ## API
-- `GET /api/meta` returns `{ fields, presets, sources: [{ id, label, extensions }], ai: { available, model }, limits }`.
-- `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY } }`. It returns `{ documents: [{ id, name, sourceType, kind, status: ok|empty|unsupported|error, message, recordCount }], records, warnings, stats }`.
+- `GET /api/meta` returns `{ fields, presets, sources: [{ id, label, extensions }], ai: { available, model }, browser: { state, engine, downloadMB, browserDownload, step, message }, limits }`.
+- `GET /api/browser` returns the browser engine's status; `POST /api/browser/setup` (JSON only, from this computer only) starts setting it up.
+- `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY } }`. It returns `{ documents: [{ id, name, sourceType, kind, status: ok|empty|unsupported|error|needs-ai|needs-browser|declined, message, recordCount }], records, warnings, stats }`.
 - A failure in one document never fails the whole request. Errors return 400 for invalid input and 413 for files that are too large; Express 5 forwards errors from async handlers automatically.
 - In production (`npm start`) the server also serves `client/dist`, using the Express 5 catch-all `'/{*splat}'`. Port 3001, host 127.0.0.1. Under `npm run dev` it serves only the API: Vite serves the app.
 
 ## Vue client (`client/src/`)
 - `main.js` (createApp + Pinia), `App.vue`: a two-column layout (input and fields on the left, results on the right) that stacks on narrow screens.
-- `api.js`: `getMeta()`, and `extract()` using FetchAPI + FormData, an AbortController for cancel, and friendly error messages.
+- `api.js`: `getMeta()`, `getBrowserStatus()`, `setUpBrowser()`, and `extract()` using FetchAPI + FormData, an AbortController for cancel, and friendly error messages.
 - `composables/usePersistentRef.js`: a ref synced to localStorage through a deep `watch`, with versioned keys and safe parsing.
 - **Stores** (setup-style `defineStore`):
+  - `stores/meta.js`: what the server offers (fields, AI, limits) and the browser engine's state, asked for every second while it's being set up.
   - `stores/fields.js`: built-in fields from meta, custom fields, selected keys (order = column order), required keys, presets, select all/none. All persisted.
   - `stores/extraction.js`: inputs (files, pasted text, URLs), options (persisted), run/cancel/reset, status and error, documents, records, and what the last run used (for the "Run again" hint).
   - `stores/results.js`: what the table shows: columns in your order, then merge → ★ filter → search → sort → page.
@@ -243,6 +255,7 @@ inputs (files · pasted text · URLs)
   - `CustomFieldForm.vue` (v-model, live regex validation, emits)
   - `ExtractionOptions.vue` (mode, with AI greyed out when unavailable; record mode; date order)
   - `DocumentStatus.vue` (one line per document: a badge, how it was read, people found, note, message, preview; server warnings)
+  - `BrowserSetup.vue` (shown when pages need the browser: why, the size, where it goes, **Set up** / **Not now**, progress, **Run again**)
   - `RunAgainHint.vue` ("Gender was selected after this run…" and a Run again button)
   - `ResultsToolbar.vue` (search, merge-duplicates toggle, "Showing X–Y of Z · N hidden: missing a ★ field")
   - `ResultsTable.vue` (sortable headers with `aria-sort`, columns dragged by their grip) and `TablePager.vue`

@@ -1,6 +1,7 @@
 // Runs one extraction request: read every input into documents, extract
 // records from each document, and report what happened per document.
 
+import { browser as defaultBrowser } from '../browser/index.js';
 import { aiAvailable } from '../config.js';
 import { resolveFields } from '../fields/index.js';
 import { readFile, readPastedText } from '../sources/index.js';
@@ -33,6 +34,29 @@ function publicDocument(doc) {
   };
 }
 
+const SCRIPT_PAGE = 'This page is built by JavaScript, so its text isn’t in what the site sends.';
+const BROWSER_ADVICE = {
+  missing: `${SCRIPT_PAGE} The browser engine can read it, once it’s set up (see below).`,
+  failed: `${SCRIPT_PAGE} The browser engine can read it, but setting it up failed (see below).`,
+  installing: `${SCRIPT_PAGE} The browser engine is being set up: run again when it’s ready.`,
+  ready: `${SCRIPT_PAGE} The browser engine is ready now: run again to read it.`,
+};
+
+/**
+ * A page built by JavaScript in which no one was found: a link needs the browser;
+ * a file or pasted page source can only be read through its link.
+ */
+function explainScriptPage(doc, ctx) {
+  if (!doc.builtByScript || doc.recordCount > 0 || (doc.status !== 'ok' && doc.status !== 'empty')) return;
+  if (doc.url) {
+    doc.status = 'needs-browser';
+    doc.message = BROWSER_ADVICE[ctx.browser.status().state] ?? BROWSER_ADVICE.missing;
+  } else {
+    const note = 'This page seems to be built by JavaScript, so its text isn’t here. To read it, add its link in the Links tab.';
+    doc.note = doc.note ? `${doc.note} ${note}` : note;
+  }
+}
+
 /**
  * @param {object} request
  * @param {{ name: string, mimetype: string, buffer: Buffer }[]} request.files
@@ -41,7 +65,7 @@ function publicDocument(doc) {
  * @param {string[]} request.fields selected field keys
  * @param {object[]} request.customFields
  * @param {{ mode: 'rules'|'ai', recordMode: 'auto'|'single', dateOrder: 'DMY'|'MDY' }} request.options
- * @param {object} [deps] injectable helpers: { today, fetch, aiClient } for tests, and
+ * @param {object} [deps] injectable helpers: { today, fetch, aiClient, browser } for tests, and
  *   { signal }, which is aborted when the browser cancels (so AI requests stop too)
  */
 export async function runExtraction(request, deps = {}) {
@@ -61,6 +85,7 @@ export async function runExtraction(request, deps = {}) {
     warnings,
     deps,
     ai: aiMode ? startAi(deps) : null,
+    browser: deps.browser ?? defaultBrowser,
   };
 
   // 1. Read every input into documents. Links are downloaded side by side.
@@ -86,6 +111,8 @@ export async function runExtraction(request, deps = {}) {
   //    to Claude (several at once); tables keep being read by their columns.
   const extractOne = async (doc) => {
     if (doc.status !== 'ok') return [];
+    // An app's empty page from a link: not worth sending to Claude (it'll need the browser).
+    if (aiMode && doc.builtByScript && doc.url) return [];
     try {
       const found = aiMode && doc.kind !== 'table' ? await extractWithAi(doc, ctx) : extractWithRules(doc, ctx);
       found.forEach((record, i) => {
@@ -106,6 +133,7 @@ export async function runExtraction(request, deps = {}) {
     }
   };
   const records = (await Promise.all(documents.map(extractOne))).flat();
+  for (const doc of documents) explainScriptPage(doc, ctx);
 
   return {
     documents: documents.map(publicDocument),

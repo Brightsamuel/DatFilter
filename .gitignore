@@ -4,6 +4,9 @@ node_modules/
 # Build output: rebuild it with `npm run build`
 dist/
 
+# The browser engine, set up from the app when you choose to: delete it to remove it
+browser-engine/
+
 # Secrets such as ANTHROPIC_API_KEY: copy server/.env.example to server/.env
 .env
 .env.*

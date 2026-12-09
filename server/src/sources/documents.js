@@ -3,7 +3,8 @@
 //   table   -> { table: { rows, rowNumbers, ... } }  CSV, Excel, JSON lists, tables in pages
 //   visual  -> { visual: { mediaType, base64 } }     images and scanned PDFs (AI mode only)
 // `status` is 'ok' unless something went wrong ('empty', 'unsupported', 'error');
-// the extraction step adds 'needs-ai' for visual documents in rules mode.
+// the extraction step adds 'needs-ai' for visual documents in rules mode, and
+// 'needs-browser' for linked pages built by JavaScript (`builtByScript`) with no one found.
 
 export function textDocument(name, text, sourceType, extra = {}) {
   const empty = !String(text).trim();

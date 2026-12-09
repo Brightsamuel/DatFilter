@@ -1,5 +1,5 @@
 // Talking to the server. Components never call fetch themselves: they go
-// through the stores, and the stores use these two functions.
+// through the stores, and the stores use these functions.
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -25,15 +25,32 @@ async function readJson(response) {
   return body;
 }
 
-/** What the server can do: fields, presets, sources, AI availability, limits. */
-export async function getMeta() {
+/** fetch, with "can't reach the server" in plain words. */
+async function send(url, init) {
   let response;
   try {
-    response = await fetch('/api/meta');
-  } catch {
+    response = await fetch(url, init);
+  } catch (error) {
+    if (error.name === 'AbortError') throw error; // cancelled: not an error to show
     throw new ApiError(OFFLINE, 0);
   }
   return readJson(response);
+}
+
+/** What the server can do: fields, presets, sources, AI and browser engine availability, limits. */
+export function getMeta() {
+  return send('/api/meta');
+}
+
+/** How the browser engine is: { state: missing|installing|ready|failed, engine, downloadMB, browserDownload, step, message }. */
+export function getBrowserStatus() {
+  return send('/api/browser');
+}
+
+/** Start setting up the browser engine (the server downloads it). Answers with its status. */
+export function setUpBrowser() {
+  // Sent as JSON: the server accepts nothing else here (see server/src/app.js).
+  return send('/api/browser/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
 }
 
 /**
@@ -46,13 +63,5 @@ export async function extract({ files, text, urls, fields, customFields, options
   const body = new FormData();
   body.set('payload', JSON.stringify({ text, urls, fields, customFields, options }));
   for (const file of files) body.append('files', file, file.name);
-
-  let response;
-  try {
-    response = await fetch('/api/extract', { method: 'POST', body, signal });
-  } catch (error) {
-    if (error.name === 'AbortError') throw error; // cancelled: not an error to show
-    throw new ApiError(OFFLINE, 0);
-  }
-  return readJson(response);
+  return send('/api/extract', { method: 'POST', body, signal });
 }

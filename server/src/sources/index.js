@@ -70,8 +70,9 @@ async function readWith({ adapter, byContent }, input, ctx) {
   } catch (error) {
     return [failedDocument(input.name, adapter.id, 'error', `Couldn't read this file: ${error.message}`)];
   }
-  // Say so when the content decided how to read it, and the name said nothing or something else.
-  if (byContent && !adapter.extensions.includes(input.ext)) {
+  // Say so when the content decided how to read it, and neither the name nor the
+  // type the browser or website sent said so (a website's "text/html" is enough).
+  if (byContent && !adapter.extensions.includes(input.ext) && !adapter.mimeTypes.includes(input.mimetype)) {
     const note = `Recognised from its content as ${adapter.label}.`;
     for (const doc of documents) doc.note = doc.note ? `${note} ${doc.note}` : note;
   }

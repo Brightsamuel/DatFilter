@@ -4,12 +4,14 @@
 // refused (checked again after every redirect); downloads stop after a time
 // limit and a size limit.
 
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { config } from '../config.js';
 import { failedDocument } from './documents.js';
+import { htmlToDocuments } from './html.js';
 import { readFile } from './index.js';
 
-const USER_AGENT = 'Mozilla/5.0 (compatible; DatFilter/1.0)';
+export const USER_AGENT = 'Mozilla/5.0 (compatible; DatFilter/1.0)';
 const ACCEPT = 'text/html,application/xhtml+xml,application/pdf,application/json,text/csv,text/plain;q=0.9,*/*;q=0.8';
 
 /** IPv4 parts of an IPv4-mapped IPv6 address ("::ffff:7f00:1" -> 127.0.0.1). */
@@ -60,6 +62,30 @@ export function checkUrl(raw) {
   return { url };
 }
 
+/**
+ * checkUrl, and also where the name points: "localtest.me" is a public name
+ * for 127.0.0.1, so a link to it reaches this computer all the same.
+ * @param {string} raw
+ * @param {(host: string) => Promise<{ address: string }[]>} [lookup] stands in for DNS in tests
+ * @returns {Promise<{ url: URL } | { error: string }>}
+ */
+export async function checkAddress(raw, lookup = (host) => dnsLookup(host, { all: true })) {
+  const checked = checkUrl(raw);
+  if (checked.error) return checked;
+  const host = checked.url.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host)) return checked;
+  let addresses;
+  try {
+    addresses = await lookup(host);
+  } catch (error) {
+    return { error: `Couldn’t find the site (${error?.code ?? 'no address'}).` };
+  }
+  if (addresses.some(({ address }) => isPrivateAddress(address.toLowerCase()))) {
+    return { error: 'This site’s name leads to this computer or to a private network, so it’s blocked.' };
+  }
+  return checked;
+}
+
 /** A readable name that keeps the file extension: "example.com/files/staff.csv". */
 function nameFor(url, response) {
   const disposition = response?.headers.get('content-disposition') ?? '';
@@ -95,11 +121,28 @@ async function readLimited(response, max) {
   return Buffer.concat(chunks);
 }
 
+const BROWSER_NOTE = 'Read with a browser: this page is built by JavaScript.';
+
+/** Read a page built by JavaScript again, the way a browser shows it. */
+async function readWithBrowser(href, name, ctx) {
+  try {
+    const { html } = await ctx.browser.render(href, { signal: ctx.deps?.signal });
+    return htmlToDocuments(name, html, 'html', ctx).map((doc) => ({
+      ...doc,
+      builtByScript: false, // read as well as it can be
+      note: doc.note ? `${BROWSER_NOTE} ${doc.note}` : BROWSER_NOTE,
+    }));
+  } catch (error) {
+    return [failedDocument(name, 'html', 'error', `This page is built by JavaScript, and reading it with the browser failed: ${error.message}`)];
+  }
+}
+
 /**
  * Fetch a link and read it into documents. Never throws: problems become a
  * document with status 'error'.
  * @param {string} raw the link as typed
- * @param {object} ctx extraction context; ctx.deps.fetch replaces fetch in tests
+ * @param {object} ctx extraction context; ctx.deps.fetch replaces fetch in tests, and
+ *   ctx.browser reads pages built by JavaScript once it's set up
  */
 export async function readUrl(raw, ctx) {
   const { urlTimeoutMs, maxUrlBytes, maxRedirects } = config.limits;
@@ -139,7 +182,10 @@ export async function readUrl(raw, ctx) {
       if (!buffer) return tooBig();
 
       const file = { name: nameFor(checked.url, response), mimetype: response.headers.get('content-type'), buffer };
-      const documents = await readFile(file, ctx);
+      let documents = await readFile(file, ctx);
+      if (documents.some((doc) => doc.builtByScript) && ctx.browser?.status().state === 'ready') {
+        documents = await readWithBrowser(checked.url.href, file.name, ctx);
+      }
       return documents.map((doc) => ({ ...doc, url: checked.url.href }));
     }
   } catch (error) {

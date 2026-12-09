@@ -21,6 +21,8 @@ export function documentStatus(doc) {
       return { label: 'Can’t read', tone: 'warning' };
     case 'needs-ai':
       return { label: 'Needs AI', tone: 'info' };
+    case 'needs-browser':
+      return { label: 'Needs browser', tone: 'info' };
     case 'declined':
       return { label: 'AI declined', tone: 'warning' };
     default:
@@ -36,6 +38,7 @@ export const foundNoOne = (doc) => doc.status === 'ok' && doc.recordCount === 0;
 
 /** "a table", "text", "an image or scan", or '' when it wasn't read at all. */
 export function readAs(doc) {
+  if (doc.status === 'needs-browser') return ''; // the page came without its text
   if (doc.kind === 'table') return 'a table';
   if (doc.kind === 'text') return 'text';
   if (doc.kind === 'visual') return 'an image or scan';
@@ -52,11 +55,13 @@ export function runSummary(result) {
   return `Found ${plural(result.records.length, 'person', 'people')} in ${plural(result.documents.length, 'document')}`;
 }
 
+const needs = (n, what) => `${n.toLocaleString()} ${n === 1 ? 'needs' : 'need'} ${what}`;
 const TALLIES = [
-  { tone: 'muted', words: (n) => `${n.toLocaleString()} with nothing found` },
-  { tone: 'info', words: (n) => `${n.toLocaleString()} ${n === 1 ? 'needs' : 'need'} AI` },
-  { tone: 'warning', words: (n) => `${n.toLocaleString()} can’t be read` },
-  { tone: 'error', words: (n) => plural(n, 'error') },
+  { key: 'muted', tone: 'muted', words: (n) => `${n.toLocaleString()} with nothing found` },
+  { key: 'needs-ai', tone: 'info', words: (n) => needs(n, 'AI') },
+  { key: 'needs-browser', tone: 'info', words: (n) => needs(n, 'the browser') },
+  { key: 'warning', tone: 'warning', words: (n) => `${n.toLocaleString()} can’t be read` },
+  { key: 'error', tone: 'error', words: (n) => plural(n, 'error') },
 ];
 
 /** The documents that weren't simply read, counted by badge: ["1 needs AI", "2 errors"]. */
@@ -64,9 +69,26 @@ export function documentTallies(documents) {
   const counts = new Map();
   for (const doc of documents) {
     const { tone } = documentStatus(doc);
-    counts.set(tone, (counts.get(tone) ?? 0) + 1);
+    const key = tone === 'info' ? doc.status : tone; // "needs AI" and "needs the browser" apart
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return TALLIES.filter(({ tone }) => counts.has(tone)).map(({ tone, words }) => ({ tone, text: words(counts.get(tone)) }));
+  return TALLIES.filter(({ key }) => counts.has(key)).map(({ key, tone, words }) => ({ key, tone, text: words(counts.get(key)) }));
+}
+
+// ── The browser engine
+
+/**
+ * What setting up the browser engine downloads, in words: `text` for a sentence,
+ * `short` for a button. Both are '' when there's nothing left to download.
+ * @param {{ downloadMB: number, browserDownload: boolean }} browser from the server
+ */
+export function setupSize({ downloadMB, browserDownload }) {
+  const engine = downloadMB > 0 ? `about ${downloadMB} MB` : '';
+  if (!browserDownload) return { text: engine, short: engine && `${downloadMB} MB` };
+  return {
+    text: engine ? `${engine}, plus a browser of over 100 MB` : 'a browser of over 100 MB',
+    short: `over ${100 + Math.max(downloadMB, 0)} MB`,
+  };
 }
 
 // ── What changed since a run

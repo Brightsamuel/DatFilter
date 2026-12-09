@@ -39,6 +39,19 @@ export const config = {
     // one that still doesn't fit is split in two and asked again.
     maxTokens: 64_000,
   },
+
+  // Reading pages built by JavaScript (set up from the app; see browser/engine.js).
+  browser: {
+    // A Chrome, Edge or Chromium to use instead of the one found on this computer.
+    path: process.env.BROWSER_PATH || '',
+    // The version installed into browser-engine/ (no dependencies, about 13 MB).
+    playwrightVersion: '1.65.2',
+    pageTimeoutMs: 30_000,
+    // Once the page's own scripts have run, wait up to this long for its requests to settle.
+    settleMs: 5_000,
+    concurrency: 2, // pages read at once
+    idleCloseMs: 60_000, // the browser closes after this long without a page to read
+  },
 };
 
 /** AI mode is offered only when an Anthropic API key is configured. */

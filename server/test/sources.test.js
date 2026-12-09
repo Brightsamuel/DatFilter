@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow } from 'docx';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import writeExcelFile from 'write-excel-file/node';
-import { checkUrl } from '../src/sources/url.js';
-import { extractFiles, extractText, extractUrls, simplify } from './helpers.js';
+import { checkAddress, checkUrl } from '../src/sources/url.js';
+import { extractFiles, extractText, extractUrls, simplify, stubBrowser } from './helpers.js';
 
 const file = (name, content) => ({ name, buffer: Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8') });
 
@@ -338,6 +338,105 @@ describe('links', () => {
     ];
     for (const url of blocked) assert.ok(checkUrl(url).error, url);
     for (const url of ['https://example.com/a', 'http://8.8.8.8/', 'https://[2606:4700::1111]/']) assert.ok(checkUrl(url).url, url);
+  });
+
+  it('also refuses names that lead to this computer or a private network', async () => {
+    const addresses = {
+      'localtest.me': ['127.0.0.1'],
+      'intranet.example': ['10.0.0.5'],
+      'mixed.example': ['93.184.215.14', '::1'],
+      'example.com': ['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'],
+    };
+    const lookup = async (host) => {
+      if (!addresses[host]) throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+      return addresses[host].map((address) => ({ address }));
+    };
+    for (const url of ['http://localtest.me:3001/api/meta', 'https://intranet.example/', 'https://mixed.example/']) {
+      assert.match((await checkAddress(url, lookup)).error, /leads to this computer or to a private network/, url);
+    }
+    assert.equal((await checkAddress('https://example.com/team', lookup)).url.href, 'https://example.com/team');
+    assert.match((await checkAddress('https://nowhere.example/', lookup)).error, /Couldn’t find the site \(ENOTFOUND\)/);
+    assert.match((await checkAddress('http://127.0.0.1/', lookup)).error, /private network are blocked/);
+  });
+});
+
+describe('pages built by JavaScript', () => {
+  const shell = `<!DOCTYPE html><html><head><title>Our team</title><script type="module" src="/assets/index-4f2a.js"></script></head>
+    <body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div></body></html>`;
+  const shown = '<!DOCTYPE html><html><body><div id="root"><h1>Our team</h1><p>Name: Ada Obi</p><p>Email: ada@example.com</p></div></body></html>';
+  const pages = {
+    'https://example.com/team': shell,
+    'https://example.com/angular': '<html><body><app-root></app-root><script src="main.js"></script></body></html>',
+    'https://example.com/svelte': '<html><body><p>Loading…</p><script src="/build/bundle.js"></script></body></html>',
+    'https://example.com/short':
+      '<html><body><h1>Contact</h1><p>Name: Ada Obi</p><p>Email: ada@example.com</p><script src="/stats.js"></script></body></html>',
+    'https://example.com/hello': '<html><body><p>Hello</p></body></html>',
+    'https://example.com/blazor': '<html><body><div id="app">Loading...</div><script src="_framework/blazor.webassembly.js"></script></body></html>',
+    'https://example.com/vue':
+      '<html><body><div id="app"><h1>Our team</h1><p>Name: Bola Ade</p><p>Email: bola@example.com</p></div><script src="/app.js"></script></body></html>',
+  };
+  const fetch = async (url) => new Response(pages[url], { headers: { 'content-type': 'text/html' } });
+  const fields = ['fullName', 'email'];
+
+  it('are marked as needing the browser, with advice that suits its state', async () => {
+    const advice = {
+      missing: /built by JavaScript, so its text isn’t in what the site sends. The browser engine can read it, once it’s set up/,
+      installing: /is being set up: run again when it’s ready/,
+      failed: /but setting it up failed/,
+    };
+    for (const [state, message] of Object.entries(advice)) {
+      const { documents, records } = await extractUrls(['https://example.com/team'], { fields, deps: { fetch, browser: stubBrowser(state) } });
+      assert.deepEqual(documents.map((d) => [d.status, d.url]), [['needs-browser', 'https://example.com/team']]);
+      assert.match(documents[0].message, message);
+      assert.equal(records.length, 0);
+    }
+    const others = ['https://example.com/angular', 'https://example.com/svelte', 'https://example.com/blazor'];
+    const { documents } = await extractUrls(others, { fields, deps: { fetch } });
+    assert.deepEqual(documents.map((d) => d.status), ['needs-browser', 'needs-browser', 'needs-browser']);
+  });
+
+  it('are read with the browser once it’s set up', async () => {
+    const asked = [];
+    const browser = stubBrowser('ready', async (url, { signal }) => {
+      asked.push(url);
+      assert.ok(signal === undefined || signal instanceof AbortSignal);
+      return { html: shown, finalUrl: url };
+    });
+    const { documents, people } = await extractUrls(['https://example.com/team'], { fields, deps: { fetch, browser } });
+    assert.deepEqual(asked, ['https://example.com/team']);
+    assert.deepEqual(documents.map((d) => [d.name, d.status, d.url, d.note]), [
+      ['example.com/team', 'ok', 'https://example.com/team', 'Read with a browser: this page is built by JavaScript.'],
+    ]);
+    assert.deepEqual(people, [{ fullName: 'Ada Obi', email: 'ada@example.com' }]);
+  });
+
+  it('say so when the browser can’t read them', async () => {
+    const browser = stubBrowser('ready', async () => {
+      throw new Error('No answer within 30 seconds.');
+    });
+    const { documents } = await extractUrls(['https://example.com/team'], { fields, deps: { fetch, browser } });
+    assert.equal(documents[0].status, 'error');
+    assert.equal(documents[0].message, 'This page is built by JavaScript, and reading it with the browser failed: No answer within 30 seconds.');
+  });
+
+  it('are told apart from short pages and apps that send their text', async () => {
+    const browser = stubBrowser('ready', async () => assert.fail('these pages don’t need the browser'));
+    const urls = ['https://example.com/short', 'https://example.com/hello', 'https://example.com/vue'];
+    const { documents, people } = await extractUrls(urls, { fields, deps: { fetch, browser } });
+    assert.deepEqual(documents.map((d) => d.status), ['ok', 'ok', 'ok']);
+    assert.deepEqual(people, [
+      { fullName: 'Ada Obi', email: 'ada@example.com' },
+      { fullName: 'Bola Ade', email: 'bola@example.com' },
+    ]);
+  });
+
+  it('as a file or pasted page source get a note: the browser needs the link', async () => {
+    const fromFile = await extractFiles([file('team.html', shell)], { fields });
+    const pasted = await extractText(shell, { fields });
+    for (const { documents } of [fromFile, pasted]) {
+      assert.notEqual(documents[0].status, 'needs-browser');
+      assert.match(documents[0].note, /seems to be built by JavaScript, so its text isn’t here. To read it, add its link in the Links tab/);
+    }
   });
 });
 
