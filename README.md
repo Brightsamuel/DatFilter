@@ -12,6 +12,9 @@ It's also a project for learning Vue 3, so the code is commented for someone lea
 - **Reads almost anything.** Drop in files of any type, paste text, or add links. It reads PDF (fillable forms
   included), Word (.docx), Excel (.xlsx), CSV/TSV, JSON, web pages and plain text, and it recognises a file by what it
   holds as well as by its name. Photos and scanned PDFs need AI mode.
+- **Reads the web, within limits.** A link is read like a file, along with the people data many sites keep for search
+  engines. It can also read the pages a link points to on the same site, such as each person's page on a staff list.
+  Pages built by JavaScript can be read with an optional browser engine, downloaded only if you choose.
 - **You choose the fields.** 17 built-in fields: full, first and last name; email, phone and address; age, date of
   birth, gender, marital status, nationality, state of origin and religion; occupation; next of kin, their relationship
   and their phone. Presets pick common sets, ★ makes a field required, and you can add your own custom fields.
@@ -62,9 +65,10 @@ edit it, and restart the server.
 | `ANTHROPIC_API_KEY` | Turns on AI mode (see below) |
 | `ANTHROPIC_MODEL` | The Claude model AI mode uses. Default: `claude-opus-5-5` |
 | `AI_EFFORT` | How much effort the model spends: `low` (default, plenty for this), `medium`, `high`, `xhigh` or `max` |
+| `BROWSER_PATH` | A Chrome, Edge or Chromium for the browser engine to use, instead of the one it finds (see [Pages built by JavaScript](#pages-built-by-javascript-optional)) |
 | `HOST`, `PORT` | Where the server listens. Default: `127.0.0.1` (this computer only) and `3001`. If you change the port, change the proxy in [`client/vite.config.js`](client/vite.config.js) too |
 
-Limits (20 files of up to 20 MB, 10 links, 500 PDF pages, 50,000 table rows…) are in
+Limits (20 files of up to 20 MB, 10 links and 30 pages followed from each, 500 PDF pages, 50,000 table rows…) are in
 [`server/src/config.js`](server/src/config.js).
 
 ### AI mode (optional)
@@ -85,6 +89,44 @@ Good to know:
   read from a photo or scan has a dot, since there's no text to check it against.
 - Long texts are sent in parts, three requests at a time. **Cancel** stops the requests to Anthropic too.
 
+### Links
+
+In the **Links** tab, add up to 10 web pages or files. The server downloads each one and reads it like a file you
+dropped in.
+
+- **People data for search engines.** Many sites describe their people in a form meant for search engines
+  ([schema.org](https://schema.org/Person)). DatFilter reads that too, as a table named "‹page› › people data".
+- **Following links.** Tick **Also read the pages they link to (same site only)** to read the pages each link points
+  to as well. To be polite to the site:
+  - only pages on the same site (with or without `www.`), one step away: the links on those pages aren't followed;
+  - at most 30 pages per link, and 2 minutes in all per run;
+  - one request at a time, at least a second apart (longer if the site asks for it in its `robots.txt`, up to 10 s);
+  - pages the site's `robots.txt` asks robots not to read are skipped. If its `robots.txt` can't be read because the
+    site is having problems, nothing on that site is followed.
+
+  The pages read are listed under their link, and the link's note says how many were read and why any weren't. In AI
+  mode each one is sent to Claude and charged.
+- **Blocked:** links to this computer or to your local network, including site names that lead there. Every redirect
+  is checked again.
+
+### Pages built by JavaScript (optional)
+
+Some sites send an almost empty page, and your browser builds it with JavaScript. DatFilter notices this and marks such
+a link **Needs browser**. To read these pages it can use a *browser engine*, which you set up from the app: the panel
+under the documents says what it would download, and nothing is downloaded until you click **Set up**.
+
+- **What it downloads:** [`playwright-core`](https://www.npmjs.com/package/playwright-core) (about 13 MB), which drives
+  the Chrome or Edge already on your computer. Only when it finds neither does it also download a browser of its own
+  (over 100 MB). The button shows the size.
+- **Where it goes:** the `browser-engine` folder inside DatFilter's folder (git leaves it out). **To remove it, delete
+  that folder.**
+- **How it reads a page:** in a private window, so none of your own cookies or logins are used. Pictures, video and
+  fonts aren't loaded, and everything the page asks for is checked like a link. The browser closes after a minute
+  without work.
+- **Who can set it up:** only someone using this computer. Other websites and other devices on your network can't
+  start the download.
+- To use another browser, set `BROWSER_PATH` in `server/.env`.
+
 ## How it works
 
 ```
@@ -99,9 +141,10 @@ The server reads and extracts; the browser does everything after that, so search
 ```
 DatFilter/
 ├─ server/                 Node + Express 5
-│  ├─ src/app.js           the API: GET /api/meta, POST /api/extract
-│  ├─ src/config.js        limits and AI settings
-│  ├─ src/sources/         one adapter per kind of input (pdf.js, csv.js, html.js…), url.js for links
+│  ├─ src/app.js           the API: GET /api/meta, POST /api/extract, the browser engine's setup
+│  ├─ src/config.js        limits, AI and browser engine settings
+│  ├─ src/sources/         one adapter per kind of input (pdf.js, csv.js, html.js…); url.js and links.js for links
+│  ├─ src/browser/         the optional browser engine: finding Chrome or Edge, setting it up, reading pages
 │  ├─ src/fields/          the built-in fields and presets (builtins.js), custom fields (custom.js)
 │  ├─ src/extract/         rules/ (labels, tables, patterns, names) and ai.js
 │  ├─ src/lib/             dates, cleaning values, decoding text
@@ -116,6 +159,7 @@ DatFilter/
 │  ├─ src/composables/     reusable reactive code: usePersistentRef, usePrinting
 │  ├─ src/utils/           plain functions (merging, exports…), tested in client/test
 │  └─ src/styles/main.css  hand-written CSS, light and dark
+├─ browser-engine/         the browser engine, once you set it up (not in git; delete it to remove it)
 ├─ samples/                files to try it with
 └─ PLAN.md                 the plan, and every decision made while building it
 ```
@@ -242,7 +286,7 @@ The links go to the exact lines. Most of them have a comment saying what the ide
 |---|---|
 | A single-file component with `<script setup>` | [AppCard.vue](client/src/components/AppCard.vue) (the smallest one) |
 | `{{ }}` text and `:attribute` binding | [AppCard.vue:18-22](client/src/components/AppCard.vue#L18-L22) |
-| `v-if`, `v-else-if`, `v-else` | [App.vue:149-178](client/src/App.vue#L149-L178) |
+| `v-if`, `v-else-if`, `v-else` | [App.vue:149-178](client/src/App.vue#L149-L178), [BrowserSetup.vue:48-65](client/src/components/BrowserSetup.vue#L48-L65) |
 | `v-show` (hidden, but kept on the page) | [SourceInput.vue:93](client/src/components/SourceInput.vue#L93) |
 | `v-for` with `:key` | [SourceInput.vue:118](client/src/components/SourceInput.vue#L118), [FieldSelector.vue:50-53](client/src/components/FieldSelector.vue#L50-L53) |
 | `<template>` to group without adding an element | [ResultsTable.vue:182](client/src/components/ResultsTable.vue#L182) |
@@ -256,12 +300,12 @@ The links go to the exact lines. Most of them have a comment saying what the ide
 
 | Idea | Where |
 |---|---|
-| `ref` | [extraction.js:26-28](client/src/stores/extraction.js#L26-L28) |
-| `shallowRef` for big values that are replaced, never edited | [extraction.js:22-25](client/src/stores/extraction.js#L22-L25), [extraction.js:44](client/src/stores/extraction.js#L44) |
+| `ref` | [extraction.js:30-32](client/src/stores/extraction.js#L30-L32) |
+| `shallowRef` for big values that are replaced, never edited | [extraction.js:26-29](client/src/stores/extraction.js#L26-L29), [extraction.js:53](client/src/stores/extraction.js#L53) |
 | `reactive` for a form's draft | [CustomFieldForm.vue:16-23](client/src/components/CustomFieldForm.vue#L16-L23) |
 | `computed` | [fields.js:41-71](client/src/stores/fields.js#L41-L71) |
 | A chain of computeds (each step only re-runs when needed) | [results.js:43-55](client/src/stores/results.js#L43-L55) |
-| `watch` with `immediate` | [extraction.js:33-39](client/src/stores/extraction.js#L33-L39) |
+| `watch` with `immediate` | [extraction.js:42-48](client/src/stores/extraction.js#L42-L48) |
 | `watch` on several things at once | [results.js:69-73](client/src/stores/results.js#L69-L73) |
 | `watch` with `deep` | [usePersistentRef.js:22-33](client/src/composables/usePersistentRef.js#L22-L33) |
 | `flush: 'post'` (after the page has updated) | [App.vue:60-72](client/src/App.vue#L60-L72), [ResultsTable.vue:31-39](client/src/components/ResultsTable.vue#L31-L39) |
@@ -279,10 +323,11 @@ The links go to the exact lines. Most of them have a comment saying what the ide
 | Slots: default and named, `$slots` | [AppCard.vue:24-30](client/src/components/AppCard.vue#L24-L30), filled in [App.vue:90-97](client/src/App.vue#L90-L97) |
 | A slot passed only sometimes | [App.vue:133-134](client/src/App.vue#L133-L134) |
 | A scoped slot (the child hands the parent a value) | [DropdownPanel.vue:74](client/src/components/DropdownPanel.vue#L74), used in [App.vue:136-140](client/src/App.vue#L136-L140) |
-| A new `:key` to start a component afresh | [App.vue:169-170](client/src/App.vue#L169-L170) (why: [DocumentStatus.vue:5-8](client/src/components/DocumentStatus.vue#L5-L8)), [FieldSelector.vue:87](client/src/components/FieldSelector.vue#L87) |
+| A new `:key` to start a component afresh | [App.vue:169-170](client/src/App.vue#L169-L170) (why: [DocumentStatus.vue:6-9](client/src/components/DocumentStatus.vue#L6-L9)), [FieldSelector.vue:87](client/src/components/FieldSelector.vue#L87) |
 | Several root elements | [RunAgainHint.vue:5-7](client/src/components/RunAgainHint.vue#L5-L7), [ResultsTable.vue:114](client/src/components/ResultsTable.vue#L114) |
 | `<Teleport>` | [PrintView.vue:37](client/src/components/PrintView.vue#L37) (why: [PrintView.vue:4-6](client/src/components/PrintView.vue#L4-L6)) |
-| `<TransitionGroup>` | [ColumnManager.vue:65-66](client/src/components/ColumnManager.vue#L65-L66), with its CSS at [main.css:1496](client/src/styles/main.css#L1496) |
+| `<TransitionGroup>` | [ColumnManager.vue:65-66](client/src/components/ColumnManager.vue#L65-L66), with its CSS at [main.css:1530](client/src/styles/main.css#L1530) |
+| The same component inside its own slot (a list inside a list item) | [DocumentStatus.vue:44-60](client/src/components/DocumentStatus.vue#L44-L60), with the slot at [DocumentItem.vue:49](client/src/components/DocumentItem.vue#L49) |
 
 ### The page, lifecycle and elements
 
@@ -292,6 +337,7 @@ The links go to the exact lines. Most of them have a comment saying what the ide
 | `onMounted`, `onUnmounted` | [App.vue:31-36](client/src/App.vue#L31-L36) |
 | Template refs (`useTemplateRef`) | [App.vue:62](client/src/App.vue#L62) with [App.vue:131](client/src/App.vue#L131), [SourceInput.vue:35](client/src/components/SourceInput.vue#L35) with [SourceInput.vue:109-110](client/src/components/SourceInput.vue#L109-L110) |
 | Template refs inside `v-for` (an array) | [SourceInput.vue:19-21](client/src/components/SourceInput.vue#L19-L21), [ColumnManager.vue:18-20](client/src/components/ColumnManager.vue#L18-L20) |
+| A `<details>` inside a `<details>`, each starting open or closed by its own rule | [DocumentStatus.vue:24-29](client/src/components/DocumentStatus.vue#L24-L29), used at [DocumentStatus.vue:35](client/src/components/DocumentStatus.vue#L35) and [DocumentStatus.vue:45](client/src/components/DocumentStatus.vue#L45) |
 | `useId` for unique ids (labels, ARIA) | [AppCard.vue:14](client/src/components/AppCard.vue#L14), [SourceInput.vue:74-82](client/src/components/SourceInput.vue#L74-L82) |
 
 ### Composables and stores (Pinia)
@@ -300,21 +346,23 @@ The links go to the exact lines. Most of them have a comment saying what the ide
 |---|---|
 | A composable | [usePersistentRef.js:18](client/src/composables/usePersistentRef.js#L18), used in [fields.js:37-39](client/src/stores/fields.js#L37-L39) |
 | A composable with lifecycle hooks | [usePrinting.js:31-40](client/src/composables/usePrinting.js#L31-L40), used in [App.vue:42](client/src/App.vue#L42) |
-| A setup store (`defineStore`) | [meta.js:8-32](client/src/stores/meta.js#L8-L32) (the smallest one) |
+| A setup store (`defineStore`) | [meta.js:11-68](client/src/stores/meta.js#L11-L68) (the smallest one) |
 | A store using other stores | [results.js:19-21](client/src/stores/results.js#L19-L21) |
-| An async action that can be cancelled | [extraction.js:131-165](client/src/stores/extraction.js#L131-L165) |
+| An async action that can be cancelled | [extraction.js:140-175](client/src/stores/extraction.js#L140-L175) |
+| Asking the server again every second while something runs (polling), then stopping | [meta.js:41-55](client/src/stores/meta.js#L41-L55) |
+| Work kept in a store, so it carries on whatever happens to the component that started it | [meta.js:58-65](client/src/stores/meta.js#L58-L65) (why: [BrowserSetup.vue:6-8](client/src/components/BrowserSetup.vue#L6-L8)) |
 | Using stores in a component | [App.vue:21-22](client/src/App.vue#L21-L22), [ResultsTable.vue:12-13](client/src/components/ResultsTable.vue#L12-L13) |
 
 ### Around Vue
 
 | Idea | Where |
 |---|---|
-| All the talking to the server in one file (`fetch`, `FormData`) | [api.js:45-58](client/src/api.js#L45-L58) |
+| All the talking to the server in one file (`fetch`, `FormData`) | [api.js:29-38](client/src/api.js#L29-L38), [api.js:62-67](client/src/api.js#L62-L67) |
 | Plain functions kept out of components, so they can be tested | [utils/records.js](client/src/utils/records.js), tested in [client/test/records.test.js](client/test/records.test.js) |
 | Loading code only when it's needed (`import()`) | [exporters.js:104-108](client/src/utils/exporters.js#L104-L108) |
 | Vite's proxy to the server | [vite.config.js:6-11](client/vite.config.js#L6-L11) |
 | Screen readers: live regions, `aria-sort`, arrow keys between tabs | [App.vue:81](client/src/App.vue#L81), [ResultsTable.vue:149](client/src/components/ResultsTable.vue#L149), [SourceInput.vue:23-32](client/src/components/SourceInput.vue#L23-L32) |
-| A dark theme and a print style | [main.css:52](client/src/styles/main.css#L52), [main.css:1595](client/src/styles/main.css#L1595) |
+| A dark theme and a print style | [main.css:52](client/src/styles/main.css#L52), [main.css:1629](client/src/styles/main.css#L1629) |
 
 ## Tests
 
@@ -325,12 +373,16 @@ links are fetched from a stand-in, and AI mode is tested against a fake Claude.
   - dates, ages and cleaning values
   - reading labels, sections and several people
   - tables
-  - every kind of source
+  - every kind of source, links and the people data pages give search engines
+  - pages built by JavaScript (with a stand-in for the browser engine)
+  - following links: same site, `robots.txt`, the pauses and limits (with a fake site and a fake clock)
   - the API over HTTP
   - AI mode
-- **[client/test](client/test):** merging duplicates, search and sort, downloads and copying, document statuses.
+- **[client/test](client/test):** merging duplicates, search and sort, downloads and copying, document statuses, linked
+  pages grouped under their link.
 
 ## Not included
 
-OCR without AI, editing values in the table, saving past results, accounts and logins. DatFilter is built to run on
+OCR without AI, editing values in the table, saving past results, accounts and logins, social media and sites that
+need a login. DatFilter is built to run on
 your own computer: it has no logins, so don't put it on a public server as it is.

@@ -13,11 +13,11 @@
   - [x] 5.4 Documents read, "run again" hint, finishing touches
 - [x] **6. AI mode** *(stop: short explainer)*
 - [x] **7. README, polish, full verification**
-- [ ] **8. Reading more of the web** *(a stop after each step)*
+- [x] **8. Reading more of the web** *(a stop after each step)*
   - [x] 8.1 The people data pages give search engines (schema.org)
   - [x] 8.2 Pages built by JavaScript: a warning, then a browser engine set up from a button
   - [x] 8.3 Following links on the same site
-  - [ ] 8.4 README, PLAN and the full check
+  - [x] 8.4 README, PLAN and the full check
 
 **Changes since the plan was approved**
 - Excel: npm 12 refuses packages installed from URLs (`EALLOWREMOTE`), so SheetJS's CDN build can't be used. The app uses **read-excel-file** instead (maintained, on the npm registry). It reads `.xlsx` only. Old `.xls` and `.ods` files get a clear "save as .xlsx or .csv" message. Test fixtures use its companion **write-excel-file**.
@@ -107,6 +107,11 @@
     - **In the app:** the checkbox sits under the list of links, so "they" is clear. The followed pages' documents carry `linkedFrom` and are listed in a group under their link (`DocumentItem.vue` is one line, used at both levels): "8 linked pages · 3 with people · 1 needs the browser · 1 error", open when one of them has a problem. Previews don't open by themselves for a followed page or the page that was followed: finding no one in a menu or an "About" page is expected. Only the outer list scrolls on wide screens.
     - "Following links was changed after this run" only counts when the run had links. Options saved before this step are kept, with following off.
     - **Checked** (9 Dec 2026): a fake college site through the real app in headless Chrome (27 checks: the checkbox and its help, remembered, the group and its words, robots.txt obeyed, pages a second apart, dark theme, a narrow screen, no console errors), and TodoMVC's home page for real: 30 links followed in 75 s, at least 1 s apart, 17 more over the limit, 9 apps marked Needs browser.
+  - README and the full check (8.4, 10 Dec 2026):
+    - `README.md` gained "Reads the web, within limits", a **Links** section (people data, following links and its limits, what is blocked) and a **Pages built by JavaScript** section (what is downloaded and how big, where it goes, how to remove it, how a page is read, who can start the setup), `BROWSER_PATH`, the new folders, and rows in the Vue map for the panel's states, the polling, work kept in a store, the list inside a list item and the `<details>` inside a `<details>`. Phase 8 had moved the lines of 10 links in the map; all 108 links were checked against the code.
+    - **`npm audit`** reports 4 moderate advisories published in December 2026 for `css-what` 6.2.2, which cheerio 1.2.0 (its newest release) still uses. They are about parsing or rebuilding CSS selectors written by someone else. DatFilter only gives cheerio selectors written in its own code, and pages are parsed as HTML, not as selectors, so none can be reached. npm's suggested fix would go back to cheerio 0.22 (2016), and forcing `css-what` 8.1 under cheerio skips two major versions, so cheerio stays as it is until it ships a release with the fix.
+    - **The full check**, on a clean copy made from git's file list (`npm ci`, so the lock file was tested too), with the production build: 193 tests; the samples through the API (73 people in 13 documents, the same as the project's); steps 1–3 gave the same reports as before, apart from today's date; step 4 34/34; AI mode 25/25; the JavaScript-page panel 28/28; following links 27/27; and the real browser engine read TodoMVC's React demo in 11.7 s.
+    - The 8.2 stand-in server needed made-up DNS too: since 8.3, every link's name is looked up first, so its made-up sites were refused (as they should be).
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
