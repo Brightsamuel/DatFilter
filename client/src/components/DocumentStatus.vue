@@ -1,6 +1,6 @@
 <script setup>
-// What happened to each document in the last run: a badge, how it was read, how
-// many people were found, its note and messages, and a preview of what was read.
+// What happened to each document in the last run: a line each (DocumentItem), the
+// pages read by following a link grouped under that link, and server warnings.
 // Pages built by JavaScript get the browser engine offered below the list.
 //
 // App gives this component a new :key for each run, so Vue throws the old one away
@@ -8,9 +8,10 @@
 // once per component, so once per run), and why every <details> starts open or
 // closed by the rules below rather than as you left it after the last run.
 import { useExtractionStore } from '../stores/extraction.js';
-import { documentStatus, documentTallies, foundNoOne, hasProblem, readAs, runSummary, webLink } from '../utils/documents.js';
-import { formatDuration, plural } from '../utils/format.js';
+import { documentTallies, groupLinkedPages, hasProblem, linkedPagesSummary, runSummary } from '../utils/documents.js';
+import { formatDuration } from '../utils/format.js';
 import BrowserSetup from './BrowserSetup.vue';
+import DocumentItem from './DocumentItem.vue';
 
 const extraction = useExtractionStore();
 const { documents, records, stats } = extraction.result;
@@ -22,21 +23,11 @@ const needBrowser = documents.filter((doc) => doc.status === 'needs-browser').le
 /** The list starts open when a document couldn't be read, or no one was found at all. */
 const startOpen = documents.some(hasProblem) || records.length === 0;
 
-/** One line per document, ready for the template. */
-const items = documents.map((doc) => {
-  const how = readAs(doc);
-  const people = doc.recordCount > 0 && plural(doc.recordCount, 'person', 'people');
-  const status = documentStatus(doc);
-  return {
-    doc,
-    status,
-    link: webLink(doc),
-    details: [how && `read as ${how}`, people].filter(Boolean).join(' · '), // "read as a table · 6 people"
-    // Errors and unreadable files say so in colour; "needs AI" is advice, so it stays plain.
-    messageClass: status.tone === 'error' || status.tone === 'warning' ? `text-${status.tone}` : null,
-    previewOpen: foundNoOne(doc), // read, but no one in it: what was read may show why
-  };
-});
+/** The documents, each with the linked pages read from it: a group closed unless one of them has a problem. */
+const entries = groupLinkedPages(documents).map(({ doc, linked }) => ({
+  doc,
+  linked: linked && { docs: linked, ...linkedPagesSummary(linked), open: linked.some(hasProblem) },
+}));
 </script>
 
 <template>
@@ -50,24 +41,23 @@ const items = documents.map((doc) => {
       </summary>
 
       <ul class="document-list">
-        <li v-for="item in items" :key="item.doc.id" class="document">
-          <span :class="`doc-badge doc-badge--${item.status.tone}`">{{ item.status.label }}</span>
-          <div class="document__body">
-            <p class="document__title">
-              <a v-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer" class="document__name">
-                {{ item.doc.name }}<span class="visually-hidden"> (opens in a new tab)</span>
-              </a>
-              <span v-else class="document__name">{{ item.doc.name }}</span>
-              <span v-if="item.details" class="muted"> · {{ item.details }}</span>
-            </p>
-            <p v-if="item.doc.message" class="document__message" :class="item.messageClass">{{ item.doc.message }}</p>
-            <p v-if="item.doc.note" class="document__note">{{ item.doc.note }}</p>
-            <details v-if="item.doc.preview" class="document__preview" :open="item.previewOpen">
-              <summary>Preview</summary>
-              <pre>{{ item.doc.preview }}</pre>
-            </details>
-          </div>
-        </li>
+        <DocumentItem v-for="entry in entries" :key="entry.doc.id" :doc="entry.doc" :followed="Boolean(entry.linked)">
+          <details v-if="entry.linked" class="document__linked" :open="entry.linked.open">
+            <summary>
+              {{ entry.linked.text }}
+              <span
+                v-for="tally in entry.linked.tallies"
+                :key="tally.key"
+                :class="`documents__tally documents__tally--${tally.tone}`"
+              >
+                · {{ tally.text }}
+              </span>
+            </summary>
+            <ul class="document-list" :aria-label="`Pages linked from ${entry.doc.name}`">
+              <DocumentItem v-for="doc in entry.linked.docs" :key="doc.id" :doc="doc" />
+            </ul>
+          </details>
+        </DocumentItem>
       </ul>
     </details>
 

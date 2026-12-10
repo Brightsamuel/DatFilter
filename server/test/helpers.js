@@ -15,6 +15,9 @@ export function stubBrowser(state = 'missing', render = async () => {
   return { status: () => ({ state }), startSetup() {}, render };
 }
 
+/** A stand-in for DNS: every site's name points to a public address (so tests never use the network). */
+export const publicLookup = async () => [{ address: '93.184.215.14' }];
+
 /** Run the extractor on pasted text and return the records as { field: value } objects. */
 export async function extractText(text, { fields = ALL_FIELDS, customFields = [], recordMode = 'auto', dateOrder = 'DMY' } = {}) {
   const result = await runExtraction(
@@ -33,11 +36,14 @@ export async function extractFiles(files, { fields = ALL_FIELDS, customFields = 
   return { ...result, people: result.records.map(simplify) };
 }
 
-/** Same, for links; pass deps.fetch to stand in for the network, and deps.browser for the browser engine. */
-export async function extractUrls(urls, { fields = ALL_FIELDS, deps = {} } = {}) {
+/**
+ * Same, for links. deps.fetch stands in for the network, deps.lookup for DNS, deps.browser
+ * for the browser engine, and deps.now and deps.sleep for the clock when following links.
+ */
+export async function extractUrls(urls, { fields = ALL_FIELDS, followLinks = false, deps = {} } = {}) {
   const result = await runExtraction(
-    { files: [], text: '', urls, fields, customFields: [], options: { mode: 'rules', recordMode: 'auto', dateOrder: 'DMY' } },
-    { today: TODAY, browser: stubBrowser(), ...deps },
+    { files: [], text: '', urls, fields, customFields: [], options: { mode: 'rules', recordMode: 'auto', dateOrder: 'DMY', followLinks } },
+    { today: TODAY, browser: stubBrowser(), lookup: publicLookup, ...deps },
   );
   return { ...result, people: result.records.map(simplify) };
 }

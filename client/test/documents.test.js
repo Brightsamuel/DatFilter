@@ -5,7 +5,9 @@ import {
   documentStatus,
   documentTallies,
   foundNoOne,
+  groupLinkedPages,
   hasProblem,
+  linkedPagesSummary,
   listNames,
   readAs,
   runSummary,
@@ -79,6 +81,43 @@ describe('documents', () => {
     assert.deepEqual(documentTallies([doc('ok', { recordCount: 1 })]), []);
   });
 
+  test('pages read by following a link are grouped under it', () => {
+    const team = 'https://example.com/team';
+    const documents = [
+      doc('ok', { id: 'd1', name: 'example.com/team', url: team, linkedFrom: null }),
+      doc('ok', { id: 'd2', name: 'example.com/team › table 1', url: team, linkedFrom: null }),
+      doc('ok', { id: 'd3', name: 'example.com/people/ada', url: 'https://example.com/people/ada', linkedFrom: team }),
+      doc('ok', { id: 'd4', name: 'b.csv', url: 'https://example.org/b.csv', linkedFrom: null }),
+      doc('ok', { id: 'd5', name: 'orphan', url: 'https://example.net/x', linkedFrom: 'https://example.net/' }),
+      doc('ok', { id: 'd6', name: 'Pasted text', url: null, linkedFrom: null }),
+    ];
+    const entries = groupLinkedPages(documents);
+    assert.deepEqual(
+      entries.map(({ doc: d, linked }) => [d.id, linked && linked.map((l) => l.id)]),
+      [['d1', null], ['d2', ['d3']], ['d4', null], ['d6', null], ['d5', null]], // under the link's last document
+    );
+  });
+
+  test('a group of linked pages in a few words', () => {
+    const page = (n) => `https://example.com/p/${n}`;
+    const linked = [
+      doc('ok', { url: page(1), recordCount: 2 }),
+      doc('ok', { url: page(1), recordCount: 1 }), // the same page's table
+      doc('ok', { url: page(2) }),
+      doc('empty', { url: page(3) }),
+      doc('error', { url: page(4), name: page(4) }),
+      doc('needs-browser', { url: page(5) }),
+    ];
+    assert.deepEqual(linkedPagesSummary(linked), {
+      text: '5 linked pages · 1 with people',
+      tallies: [
+        { key: 'needs-browser', tone: 'info', text: '1 needs the browser' },
+        { key: 'error', tone: 'error', text: '1 error' },
+      ],
+    });
+    assert.deepEqual(linkedPagesSummary([doc('ok', { url: page(1) })]), { text: '1 linked page · 0 with people', tallies: [] });
+  });
+
   test('what setting up the browser engine downloads, in words', () => {
     assert.deepEqual(setupSize({ downloadMB: 13, browserDownload: false }), { text: 'about 13 MB', short: '13 MB' });
     assert.deepEqual(setupSize({ downloadMB: 13, browserDownload: true }), {
@@ -143,6 +182,18 @@ describe('changes since a run', () => {
     assert.deepEqual(changesSinceRun(used, now), ['The date order was changed after this run.']);
     now.options = { mode: 'ai', recordMode: 'single', dateOrder: 'DMY' };
     assert.deepEqual(changesSinceRun(used, now), ['The method and people per document were changed after this run.']);
+  });
+
+  test('following links matters only when the run read links', () => {
+    const withLinks = { ...used, links: 2 };
+    const ticked = { fields: selected, customFields: [matric], options: { ...options, followLinks: true } };
+    assert.deepEqual(changesSinceRun(withLinks, ticked), ['Following links was changed after this run.']);
+    assert.deepEqual(changesSinceRun({ ...used, links: 0 }, ticked), []);
+    // Options saved before following links existed have none: the same as off.
+    const off = { fields: selected, customFields: [matric], options: { ...options, followLinks: false } };
+    assert.deepEqual(changesSinceRun(withLinks, off), []);
+    const both = { ...ticked, options: { ...ticked.options, mode: 'ai' } };
+    assert.deepEqual(changesSinceRun(withLinks, both), ['The method and following links were changed after this run.']);
   });
 
   test('several kinds of change, one sentence each', () => {

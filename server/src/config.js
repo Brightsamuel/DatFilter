@@ -40,6 +40,15 @@ export const config = {
     maxTokens: 64_000,
   },
 
+  // "Also read the pages they link to" in the Links tab (see sources/links.js).
+  follow: {
+    maxPages: 30, // per link typed in
+    timeMs: 120_000, // per run: following stops after this long
+    minDelayMs: 1_000, // between two requests to one site
+    maxCrawlDelayMs: 10_000, // a longer Crawl-delay in a site's robots.txt is cut to this
+    robotsMaxBytes: 500 * 1024, // robots.txt files are read up to this size (RFC 9309's minimum)
+  },
+
   // Reading pages built by JavaScript (set up from the app; see browser/engine.js).
   browser: {
     // A Chrome, Edge or Chromium to use instead of the one found on this computer.

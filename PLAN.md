@@ -16,7 +16,7 @@
 - [ ] **8. Reading more of the web** *(a stop after each step)*
   - [x] 8.1 The people data pages give search engines (schema.org)
   - [x] 8.2 Pages built by JavaScript: a warning, then a browser engine set up from a button
-  - [ ] 8.3 Following links on the same site
+  - [x] 8.3 Following links on the same site
   - [ ] 8.4 README, PLAN and the full check
 
 **Changes since the plan was approved**
@@ -96,6 +96,17 @@
     - **Faster:** it waits from the moment the page's own scripts have run (DOMContentLoaded), then up to 5 s for its requests to settle, not for "load", which waits for other sites' analytics too. On TodoMVC's React demo that took a read from 12–23 s to 8–10 s on this connection.
     - Also fixed: "Recognised from its content as …" no longer appears when the type the website sent already said so, which was on every link.
     - **Checked for real** (9 Dec 2026): "Set up (13 MB)" downloaded 13.3 MB in 12–16 s and used the installed Chrome (no browser downloaded); TodoMVC's React demo was marked, then read; restarting the server and a minute idle both closed the engine's Chrome; deleting `browser-engine/` put the app back to "not set up".
+  - Following links, details settled while building (8.3):
+    - **Every link** is now checked for where its site's name points too, not just the browser's requests: `download()` in `url.js` runs `checkAddress` before the link and before each redirect. It also stops when the run is cancelled. (The check and the download look the name up separately, so a site that changes its answer in between isn't caught; Node's `fetch` gives no way to pin the address without another package.)
+    - **Which links** (`pageLinks` in `sources/links.js`): `<a>` and `<area>`, from `<base href>` when there is one; the page's own links first, then those only in `nav`, `header` and `footer`. Left out: the same page (`#…`), `rel="nofollow"`, `mailto:` and other non-web links, links with a user name in them, and pictures, sound, video, archives, fonts, CSS, scripts and programs. Files that can hold people (PDF, Word, CSV, Excel) are followed and read like the links typed in.
+    - **Same site:** the same host with or without `www.`, http or https. A followed page that redirects to another site, or to a page robots.txt rules out, isn't read: it shows as an error saying so.
+    - **robots.txt** (`robots-parser` 3.1.2): read once per address (`https://example.com` and `http://example.com` each have their own), the first 500 KB, rules for `DatFilter` first, then `*`. A 4xx answer means no rules; a 5xx answer or none at all means no links on that site are followed, as RFC 9309 asks. It isn't paused for: it's one small file.
+    - **Taking turns:** one queue per site for the whole run, so two links typed in on the same site share it. At least 1 s between requests, or the site's `Crawl-delay` up to 10 s. A page is claimed before the pause, so two links can't both read it; the links typed in are claimed first.
+    - **Limits** (`config.follow`): 30 pages per link typed in, 2 minutes for all following in a run (the next page isn't started if its turn would come after that), and the browser engine reads followed pages built by JavaScript when it's ready. Only one level: the links of followed pages aren't followed.
+    - **The note** on the link typed in: "Followed 8 links on this site. 1 link wasn't read because the site asks robots not to." Also said: links over the limit or out of time, a robots.txt that couldn't be read (with why), "It links to no other pages on this site", and pages already read for another link.
+    - **In the app:** the checkbox sits under the list of links, so "they" is clear. The followed pages' documents carry `linkedFrom` and are listed in a group under their link (`DocumentItem.vue` is one line, used at both levels): "8 linked pages · 3 with people · 1 needs the browser · 1 error", open when one of them has a problem. Previews don't open by themselves for a followed page or the page that was followed: finding no one in a menu or an "About" page is expected. Only the outer list scrolls on wide screens.
+    - "Following links was changed after this run" only counts when the run had links. Options saved before this step are kept, with following off.
+    - **Checked** (9 Dec 2026): a fake college site through the real app in headless Chrome (27 checks: the checkbox and its help, remembered, the group and its words, robots.txt obeyed, pages a second apart, dark theme, a narrow screen, no console errors), and TodoMVC's home page for real: 30 links followed in 75 s, at least 1 s apart, 17 more over the limit, 9 apps marked Needs browser.
 - Renamed **DatFilter** on 4 Dec 2026, after step 5.1:
   - Moved from `project1\vue` to `project1\DatFilter` with a fresh git repository. The first attempt had committed `node_modules`, because there was no `.gitignore` yet.
   - The new `.gitignore` leaves out `node_modules/`, `dist/` and `.env` files, so dependencies are reinstalled with `npm install` and builds are rebuilt with `npm run build`.
@@ -178,11 +189,12 @@ inputs (files · pasted text · URLs)
   - Headerless tables get `Column 1..n`.
 - **URLs:**
   - http/https only, 15 s timeout, 10 MB cap, at most 5 redirects.
-  - Rejects `localhost` and private-IP hosts given as literals.
+  - Rejects `localhost` and private-IP hosts given as literals, and names that point to them (a DNS lookup), before the link and each redirect.
+  - With **Also read the pages they link to**, the pages it links to on the same site are read too (`links.js`; see phase 8.3).
   - Routed by response `Content-Type`, then by the URL's extension.
   - A page built by JavaScript (`looksBuiltByScript` in `html.js`) is read again with the browser engine when it's set up (`server/src/browser/`); otherwise its status is `needs-browser`.
 - **Pasted text** is named "Pasted text" and recognised by its content (JSON, CSV/TSV, a web page's source); anything else becomes a `text` document.
-- **Limits** live in `server/src/config.js`: 20 files of up to 20 MB each, 2 M pasted characters, 10 URLs, 500 PDF pages, 50 k table rows.
+- **Limits** live in `server/src/config.js`: 20 files of up to 20 MB each, 2 M pasted characters, 10 URLs (30 linked pages each, 2 minutes of following per run), 500 PDF pages, 50 k table rows.
 
 ## Rules extractor (`server/src/extract/rules/`)
 **Tables (`table.js`):**
@@ -235,7 +247,7 @@ inputs (files · pasted text · URLs)
 ## API
 - `GET /api/meta` returns `{ fields, presets, sources: [{ id, label, extensions }], ai: { available, model }, browser: { state, engine, downloadMB, browserDownload, step, message }, limits }`.
 - `GET /api/browser` returns the browser engine's status; `POST /api/browser/setup` (JSON only, from this computer only) starts setting it up.
-- `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY } }`. It returns `{ documents: [{ id, name, sourceType, kind, status: ok|empty|unsupported|error|needs-ai|needs-browser|declined, message, recordCount }], records, warnings, stats }`.
+- `POST /api/extract` (multipart) takes `files[]` plus a `payload` JSON with `{ text, urls[], fields[], customFields[], options: { mode: rules|ai, recordMode: auto|single, dateOrder: DMY|MDY, followLinks: boolean } }`. It returns `{ documents: [{ id, name, sourceType, url, linkedFrom, kind, status: ok|empty|unsupported|error|needs-ai|needs-browser|declined, message, recordCount }], records, warnings, stats }`.
 - A failure in one document never fails the whole request. Errors return 400 for invalid input and 413 for files that are too large; Express 5 forwards errors from async handlers automatically.
 - In production (`npm start`) the server also serves `client/dist`, using the Express 5 catch-all `'/{*splat}'`. Port 3001, host 127.0.0.1. Under `npm run dev` it serves only the API: Vite serves the app.
 
@@ -250,11 +262,11 @@ inputs (files · pasted text · URLs)
   - `stores/results.js`: what the table shows: columns in your order, then merge → ★ filter → search → sort → page.
 - **Components:**
   - `AppCard.vue` (slots)
-  - `SourceInput.vue` (Files with drag-and-drop / Paste / Links tabs; any file type accepted)
+  - `SourceInput.vue` (Files with drag-and-drop / Paste / Links tabs; any file type accepted; "Also read the pages they link to")
   - `FieldSelector.vue` (grouped checkboxes, presets, ★ required toggles, custom-field list)
   - `CustomFieldForm.vue` (v-model, live regex validation, emits)
   - `ExtractionOptions.vue` (mode, with AI greyed out when unavailable; record mode; date order)
-  - `DocumentStatus.vue` (one line per document: a badge, how it was read, people found, note, message, preview; server warnings)
+  - `DocumentStatus.vue` (the documents, with the pages read by following a link grouped under it; server warnings) and `DocumentItem.vue` (one line per document: a badge, how it was read, people found, note, message, preview)
   - `BrowserSetup.vue` (shown when pages need the browser: why, the size, where it goes, **Set up** / **Not now**, progress, **Run again**)
   - `RunAgainHint.vue` ("Gender was selected after this run…" and a Run again button)
   - `ResultsToolbar.vue` (search, merge-duplicates toggle, "Showing X–Y of Z · N hidden: missing a ★ field")

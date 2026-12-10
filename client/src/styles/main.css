@@ -631,6 +631,10 @@ ul.notice > li + li {
   margin-top: 0.75rem;
 }
 
+.source-input__follow {
+  margin-top: 0.25rem;
+}
+
 .badge {
   min-width: 1.25rem;
   padding: 0 0.375rem;
@@ -1325,6 +1329,30 @@ ul.notice > li + li {
   overflow-wrap: anywhere;
 }
 
+/* The pages read by following a link: a list of their own, under that link. */
+.document__linked {
+  margin-top: 0.25rem;
+}
+
+.document__linked > summary {
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.document__linked .documents__tally {
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.document__linked > .document-list {
+  margin-top: 0.375rem;
+  background: var(--surface);
+}
+
 /* All the same width (their grid column's), so the list reads as one tidy column. */
 .doc-badge {
   padding: 0 0.5rem;
@@ -1367,9 +1395,10 @@ ul.notice > li + li {
   color: var(--error);
 }
 
-/* Wide screens: a long list scrolls on its own, so the table below keeps its room in the card. */
+/* Wide screens: a long list scrolls on its own, so the table below keeps its room in the card.
+   (Only the outer list: the linked pages inside it scroll with it.) */
 @media (min-width: 64rem) {
-  .document-list {
+  .documents__details > .document-list {
     max-height: 16rem;
     overflow: auto;
   }

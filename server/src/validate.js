@@ -23,6 +23,12 @@ function stringArray(value, name, max) {
   return list;
 }
 
+function flag(value, name) {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'boolean') throw new BadRequestError(`"${name}" must be true or false.`);
+  return value;
+}
+
 /**
  * @param {unknown} raw the multipart "payload" field (a JSON string)
  * @returns {{ text: string, urls: string[], fields: string[], customFields: object[], options: object }}
@@ -57,6 +63,7 @@ export function parsePayload(raw) {
     mode: oneOf(options.mode, MODES, 'rules'),
     recordMode: oneOf(options.recordMode, RECORD_MODES, 'auto'),
     dateOrder: oneOf(options.dateOrder, DATE_ORDERS, 'DMY'),
+    followLinks: flag(options.followLinks, 'followLinks'),
   };
   if (parsedOptions.mode === 'ai' && !aiAvailable()) {
     throw new BadRequestError('AI mode is not set up. Add ANTHROPIC_API_KEY to server/.env and restart the server.');

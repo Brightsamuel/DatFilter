@@ -75,6 +75,42 @@ export function documentTallies(documents) {
   return TALLIES.filter(({ key }) => counts.has(key)).map(({ key, tone, words }) => ({ key, tone, text: words(counts.get(key)) }));
 }
 
+// ── Pages read by following links
+
+/**
+ * The documents in order, with the pages read by following a link grouped under
+ * that link: [{ doc, linked }], where `linked` is the list of those pages'
+ * documents, or null. A group goes under the last document read from its link.
+ * @param {{ url: string | null, linkedFrom: string | null }[]} documents
+ */
+export function groupLinkedPages(documents) {
+  const groups = new Map();
+  for (const doc of documents) {
+    if (doc.linkedFrom) groups.set(doc.linkedFrom, [...(groups.get(doc.linkedFrom) ?? []), doc]);
+  }
+  const entries = documents.filter((doc) => !doc.linkedFrom).map((doc) => ({ doc, linked: null }));
+  for (const [from, docs] of groups) {
+    const owner = entries.findLast((entry) => entry.doc.url === from);
+    if (owner) owner.linked = docs;
+    else entries.push(...docs.map((doc) => ({ doc, linked: null }))); // its link isn't listed: show them plainly
+  }
+  return entries;
+}
+
+/**
+ * A group of linked pages in a few words: `text` ("24 linked pages · 4 with people")
+ * and `tallies` for the ones that weren't simply read ("1 error").
+ */
+export function linkedPagesSummary(docs) {
+  const pageOf = (doc) => doc.url ?? doc.name; // a page can give several documents (its text, its tables)
+  const pages = new Set(docs.map(pageOf)).size;
+  const withPeople = new Set(docs.filter((doc) => doc.recordCount > 0).map(pageOf)).size;
+  return {
+    text: `${plural(pages, 'linked page')} · ${withPeople.toLocaleString()} with people`,
+    tallies: documentTallies(docs).filter((tally) => tally.key !== 'muted'),
+  };
+}
+
 // ── The browser engine
 
 /**
@@ -93,7 +129,12 @@ export function setupSize({ downloadMB, browserDownload }) {
 
 // ── What changed since a run
 
-const OPTION_NAMES = { mode: 'the method', recordMode: 'people per document', dateOrder: 'the date order' };
+const OPTION_NAMES = {
+  mode: 'the method',
+  recordMode: 'people per document',
+  dateOrder: 'the date order',
+  followLinks: 'following links',
+};
 const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
 /** ["A", "B", "C", "D", "E"] -> "A, B, C and 2 more" (never more than 3 names). */
@@ -108,7 +149,8 @@ const was = (n) => (n === 1 ? 'was' : 'were');
 /**
  * Why the results may be out of date: one sentence per kind of change, or [] when
  * they match what's chosen now. Unticking a field isn't a change: its column just hides.
- * @param {{ fields: string[], customFields: object[], options: object }} used what the run used
+ * @param {{ fields: string[], customFields: object[], options: object, links?: number }} used what the
+ *   run used; `links` is how many links it read (following them only matters when there were some)
  * @param {{ fields: { key: string, label: string }[], customFields: object[], options: object }} now
  *   the selected fields (in column order), every custom field, and the options
  * @returns {string[]}
@@ -132,7 +174,11 @@ export function changesSinceRun(used, now) {
     sentences.push(`${listNames(edited.map((spec) => spec.label))} ${was(edited.length)} edited after this run.`);
   }
 
-  const options = Object.keys(OPTION_NAMES).filter((key) => used.options[key] !== now.options[key]);
+  const options = Object.keys(OPTION_NAMES).filter((key) =>
+    key === 'followLinks'
+      ? used.links > 0 && Boolean(used.options.followLinks) !== Boolean(now.options.followLinks)
+      : used.options[key] !== now.options[key],
+  );
   if (options.length) {
     sentences.push(`${capitalise(LIST.format(options.map((key) => OPTION_NAMES[key])))} ${was(options.length)} changed after this run.`);
   }

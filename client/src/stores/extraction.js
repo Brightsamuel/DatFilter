@@ -10,7 +10,11 @@ import { useFieldsStore } from './fields.js';
 import { useMetaStore } from './meta.js';
 
 const OPTION_VALUES = { mode: ['rules', 'ai'], recordMode: ['auto', 'single'], dateOrder: ['DMY', 'MDY'] };
-const isOptions = (v) => Boolean(v) && Object.entries(OPTION_VALUES).every(([key, allowed]) => allowed.includes(v[key]));
+// followLinks came later: options saved before it are still good, and get it switched off.
+const isOptions = (v) =>
+  Boolean(v) &&
+  Object.entries(OPTION_VALUES).every(([key, allowed]) => allowed.includes(v[key])) &&
+  (v.followLinks === undefined || typeof v.followLinks === 'boolean');
 
 const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
@@ -27,7 +31,12 @@ export const useExtractionStore = defineStore('extraction', () => {
   const urls = ref([]);
   const notices = ref([]); // problems with inputs just added ("too large", "not a link")
 
-  const options = usePersistentRef('options', { mode: 'rules', recordMode: 'auto', dateOrder: 'DMY' }, { validate: isOptions });
+  const options = usePersistentRef(
+    'options',
+    { mode: 'rules', recordMode: 'auto', dateOrder: 'DMY', followLinks: false },
+    { validate: isOptions },
+  );
+  options.value.followLinks ??= false;
 
   // AI mode remembered from an earlier visit, but the server has no key now: fall back to rules.
   watch(
@@ -42,8 +51,8 @@ export const useExtractionStore = defineStore('extraction', () => {
   const status = ref('idle'); // idle | running | done | error
   const error = ref('');
   const result = shallowRef(null); // { documents, records, warnings, stats }: large and never edited
-  // What the run behind `result` was asked for: { fields, customFields, options }. A copy,
-  // so later changes to the fields and options can be compared with it.
+  // What the run behind `result` was asked for: { fields, customFields, options, links }
+  // (links: how many). A copy, so later changes to the fields and options can be compared with it.
   const used = shallowRef(null);
   const runCount = ref(0); // goes up with each finished run, so a component can start afresh for it
   const runningMode = ref(''); // the method of the run going on now ('rules' or 'ai'), '' when none is
@@ -139,12 +148,13 @@ export const useExtractionStore = defineStore('extraction', () => {
       JSON.stringify({ fields: fields.selectedKeys, customFields: fields.customSpecs, options: options.value }),
     );
     runningMode.value = asked.options.mode;
+    const links = urls.value.length;
     try {
       result.value = await extract(
         { files: files.value, text: text.value, urls: urls.value, ...asked },
         { signal: controller.signal },
       );
-      used.value = asked;
+      used.value = { ...asked, links };
       runCount.value += 1;
       status.value = 'done';
     } catch (e) {

@@ -42,6 +42,7 @@ export function getMeta(browser = defaultBrowser) {
       maxFiles: config.limits.maxFiles,
       maxFileMB: config.limits.maxFileBytes / MB,
       maxUrls: config.limits.maxUrls,
+      maxLinkedPages: config.follow.maxPages,
       maxPasteChars: config.limits.maxPasteChars,
       maxCustomFields: config.limits.maxCustomFields,
       maxPatternLength: config.limits.maxPatternLength,

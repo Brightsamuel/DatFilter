@@ -13,7 +13,9 @@ export const useMetaStore = defineStore('meta', () => {
   const error = ref('');
   const sources = ref([]); // [{ id, label, extensions }]
   const ai = ref({ available: false, model: '' });
-  const limits = ref({ maxFiles: 20, maxFileMB: 20, maxUrls: 10, maxPasteChars: 2_000_000, maxCustomFields: 30, maxPatternLength: 200 });
+  const limits = ref({
+    maxFiles: 20, maxFileMB: 20, maxUrls: 10, maxLinkedPages: 30, maxPasteChars: 2_000_000, maxCustomFields: 30, maxPatternLength: 200,
+  });
   // { state: missing | installing | ready | failed, engine, downloadMB, browserDownload, step, message }
   const browser = ref(NO_BROWSER);
 

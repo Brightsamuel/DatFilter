@@ -177,6 +177,7 @@ describe('POST /api/extract', () => {
       [{ text: 'x', fields: ['nope'] }, /Unknown field/],
       [{ text: 'x', fields: ['fullName'], options: { mode: 'ai' } }, /AI mode is not set up/],
       [{ text: 'x', fields: ['fullName'], options: { dateOrder: 'YMD' } }, /must be one of/],
+      [{ text: 'x', fields: ['fullName'], options: { followLinks: 'yes' } }, /"followLinks" must be true or false/],
     ];
     for (const [payload, message] of cases) {
       const { status, body } = await extract(payload);

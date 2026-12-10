@@ -1,12 +1,13 @@
 // Links: download the page or file, then read it like an uploaded file.
 //
 // Safety: only http(s); links to this computer or a private network are
-// refused (checked again after every redirect); downloads stop after a time
-// limit and a size limit.
+// refused, including names that point there (checked again after every
+// redirect); downloads stop after a time limit, a size limit, or Cancel.
 
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { config } from '../config.js';
+import { decodeText } from '../lib/decode.js';
 import { failedDocument } from './documents.js';
 import { htmlToDocuments } from './html.js';
 import { readFile } from './index.js';
@@ -108,91 +109,147 @@ function nameFor(url, response) {
   return name.length > 100 ? `…${name.slice(-99)}` : name;
 }
 
-/** The body, or null when it is bigger than `max` bytes. */
-async function readLimited(response, max) {
+/** The body, or null when it is bigger than `max` bytes (with `truncate`, its first `max` bytes). */
+async function readLimited(response, max, truncate = false) {
   if (!response.body) return Buffer.alloc(0);
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body) {
+    const room = max - size;
     size += chunk.byteLength;
-    if (size > max) return null; // leaving the loop cancels the download
+    if (size > max) {
+      if (!truncate) return null; // leaving the loop cancels the download
+      chunks.push(Buffer.from(chunk).subarray(0, room));
+      break;
+    }
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
 }
 
-const BROWSER_NOTE = 'Read with a browser: this page is built by JavaScript.';
-
-/** Read a page built by JavaScript again, the way a browser shows it. */
-async function readWithBrowser(href, name, ctx) {
-  try {
-    const { html } = await ctx.browser.render(href, { signal: ctx.deps?.signal });
-    return htmlToDocuments(name, html, 'html', ctx).map((doc) => ({
-      ...doc,
-      builtByScript: false, // read as well as it can be
-      note: doc.note ? `${BROWSER_NOTE} ${doc.note}` : BROWSER_NOTE,
-    }));
-  } catch (error) {
-    return [failedDocument(name, 'html', 'error', `This page is built by JavaScript, and reading it with the browser failed: ${error.message}`)];
+/** A download that didn't work, in words. `status` is the site's answer, when it gave one. */
+export class DownloadProblem extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'DownloadProblem';
+    this.status = status;
   }
 }
 
 /**
- * Fetch a link and read it into documents. Never throws: problems become a
- * document with status 'error'.
- * @param {string} raw the link as typed
- * @param {object} ctx extraction context; ctx.deps.fetch replaces fetch in tests, and
- *   ctx.browser reads pages built by JavaScript once it's set up
+ * Download a link. Every address is checked before it's requested: the link,
+ * then each redirect.
+ * @param {string} raw the address
+ * @param {object} ctx extraction context: ctx.deps.fetch and ctx.deps.lookup stand in for the
+ *   network and DNS in tests; ctx.deps.signal is the run's Cancel
+ * @param {object} [options]
+ * @param {number} [options.maxBytes] larger downloads stop with a problem…
+ * @param {boolean} [options.truncate] …or, with this, keep their first maxBytes
+ * @param {string} [options.accept] the Accept header
+ * @param {(url: URL) => Promise<string>} [options.checkRedirect] a reason not to follow a redirect, or ''
+ * @returns {Promise<{ url: URL, response: Response, buffer: Buffer }>} `url` is where it ended up
+ * @throws {DownloadProblem}
  */
-export async function readUrl(raw, ctx) {
-  const { urlTimeoutMs, maxUrlBytes, maxRedirects } = config.limits;
+export async function download(raw, ctx, { maxBytes = config.limits.maxUrlBytes, truncate = false, accept = ACCEPT, checkRedirect } = {}) {
+  const { urlTimeoutMs, maxRedirects } = config.limits;
   const fetchImpl = ctx.deps?.fetch ?? fetch;
-  const failed = (message) => [{ ...failedDocument(String(raw), 'url', 'error', message), url: String(raw) }];
-  const tooBig = () => failed(`It’s larger than ${maxUrlBytes / 1024 / 1024} MB, so it wasn’t downloaded.`);
-  const signal = AbortSignal.timeout(urlTimeoutMs);
+  const cancel = ctx.deps?.signal;
+  const timeout = AbortSignal.timeout(urlTimeoutMs);
+  const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
+  const tooBig = () => new DownloadProblem(`It’s larger than ${maxBytes / 1024 / 1024} MB, so it wasn’t downloaded.`);
 
   let current = String(raw).trim();
   try {
     for (let redirects = 0; ; redirects += 1) {
-      const checked = checkUrl(current);
-      if (checked.error) return failed(checked.error);
+      const checked = await checkAddress(current, ctx.deps?.lookup);
+      if (checked.error) throw new DownloadProblem(checked.error);
+      const refused = redirects > 0 && checkRedirect ? await checkRedirect(checked.url) : '';
+      if (refused) throw new DownloadProblem(refused);
       const response = await fetchImpl(checked.url.href, {
         redirect: 'manual',
         signal,
-        headers: { 'user-agent': USER_AGENT, accept: ACCEPT },
+        headers: { 'user-agent': USER_AGENT, accept },
       });
 
       const location = response.headers.get('location');
       if (response.status >= 300 && response.status < 400 && location) {
         await response.body?.cancel();
-        if (redirects >= maxRedirects) return failed('The link redirects too many times.');
+        if (redirects >= maxRedirects) throw new DownloadProblem('The link redirects too many times.');
         current = new URL(location, checked.url).href;
         continue;
       }
       if (!response.ok) {
         await response.body?.cancel();
         const status = [response.status, response.statusText].filter(Boolean).join(' ');
-        return failed(`The site answered “${status}”.`);
+        throw new DownloadProblem(`The site answered “${status}”.`, response.status);
       }
-      if (Number(response.headers.get('content-length')) > maxUrlBytes) {
+      if (!truncate && Number(response.headers.get('content-length')) > maxBytes) {
         await response.body?.cancel();
-        return tooBig();
+        throw tooBig();
       }
-      const buffer = await readLimited(response, maxUrlBytes);
-      if (!buffer) return tooBig();
-
-      const file = { name: nameFor(checked.url, response), mimetype: response.headers.get('content-type'), buffer };
-      let documents = await readFile(file, ctx);
-      if (documents.some((doc) => doc.builtByScript) && ctx.browser?.status().state === 'ready') {
-        documents = await readWithBrowser(checked.url.href, file.name, ctx);
-      }
-      return documents.map((doc) => ({ ...doc, url: checked.url.href }));
+      const buffer = await readLimited(response, maxBytes, truncate);
+      if (!buffer) throw tooBig();
+      return { url: checked.url, response, buffer };
     }
   } catch (error) {
+    if (error instanceof DownloadProblem) throw error;
+    if (cancel?.aborted) throw new DownloadProblem('Cancelled.');
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-      return failed(`No answer within ${urlTimeoutMs / 1000} seconds.`);
+      throw new DownloadProblem(`No answer within ${urlTimeoutMs / 1000} seconds.`);
     }
     const reason = error?.cause?.code ?? error?.cause?.message ?? error?.message ?? 'unknown error';
-    return failed(`Couldn’t download it (${reason}).`);
+    throw new DownloadProblem(`Couldn’t download it (${reason}).`);
   }
+}
+
+const BROWSER_NOTE = 'Read with a browser: this page is built by JavaScript.';
+
+/** Read a page built by JavaScript again, the way a browser shows it. Also returns that HTML. */
+async function readWithBrowser(href, name, ctx) {
+  try {
+    const { html, finalUrl } = await ctx.browser.render(href, { signal: ctx.deps?.signal });
+    const documents = htmlToDocuments(name, html, 'html', ctx).map((doc) => ({
+      ...doc,
+      builtByScript: false, // read as well as it can be
+      note: doc.note ? `${BROWSER_NOTE} ${doc.note}` : BROWSER_NOTE,
+    }));
+    return { documents, html, finalUrl };
+  } catch (error) {
+    const message = `This page is built by JavaScript, and reading it with the browser failed: ${error.message}`;
+    return { documents: [failedDocument(name, 'html', 'error', message)], html: null };
+  }
+}
+
+/**
+ * Fetch a link and read it into documents. Never throws: problems become a
+ * document with status 'error'.
+ * @param {string} raw the link
+ * @param {object} ctx extraction context (see download); ctx.browser reads pages built by
+ *   JavaScript once it's set up
+ * @param {{ checkRedirect?: (url: URL) => Promise<string> }} [options] passed on to download
+ * @returns {Promise<{ documents: object[], page: { url: URL, html: string } | null }>} `page` is
+ *   the web page as read (so its links can be followed), or null when it wasn't one
+ */
+export async function readPage(raw, ctx, options = {}) {
+  let fetched;
+  try {
+    fetched = await download(raw, ctx, options);
+  } catch (error) {
+    if (!(error instanceof DownloadProblem)) throw error;
+    return { documents: [{ ...failedDocument(String(raw), 'url', 'error', error.message), url: String(raw) }], page: null };
+  }
+
+  const { url, response, buffer } = fetched;
+  const file = { name: nameFor(url, response), mimetype: response.headers.get('content-type'), buffer };
+  let documents = await readFile(file, ctx);
+  let page = null;
+  if (documents.some((doc) => doc.builtByScript) && ctx.browser?.status().state === 'ready') {
+    const shown = await readWithBrowser(url.href, file.name, ctx);
+    documents = shown.documents;
+    if (shown.html !== null) page = { url: new URL(shown.finalUrl || url.href), html: shown.html };
+  } else if (documents.some((doc) => doc.sourceType === 'html' && !doc.builtByScript)) {
+    const { ok, text } = decodeText(buffer);
+    if (ok) page = { url, html: text };
+  }
+  return { documents: documents.map((doc) => ({ ...doc, url: url.href })), page };
 }

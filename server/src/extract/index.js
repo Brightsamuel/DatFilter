@@ -5,7 +5,7 @@ import { browser as defaultBrowser } from '../browser/index.js';
 import { aiAvailable } from '../config.js';
 import { resolveFields } from '../fields/index.js';
 import { readFile, readPastedText } from '../sources/index.js';
-import { readUrl } from '../sources/url.js';
+import { readLink } from '../sources/links.js';
 import { AiProblem, extractWithAi, startAi } from './ai.js';
 import { buildLabelMatcher } from './rules/labels.js';
 import { extractWithRules } from './rules/index.js';
@@ -25,6 +25,7 @@ function publicDocument(doc) {
     name: doc.name,
     sourceType: doc.sourceType,
     url: doc.url ?? null,
+    linkedFrom: doc.linkedFrom ?? null, // read by following a link from this address
     kind: doc.kind,
     status: doc.status,
     message: doc.message ?? null,
@@ -64,8 +65,8 @@ function explainScriptPage(doc, ctx) {
  * @param {string[]} request.urls
  * @param {string[]} request.fields selected field keys
  * @param {object[]} request.customFields
- * @param {{ mode: 'rules'|'ai', recordMode: 'auto'|'single', dateOrder: 'DMY'|'MDY' }} request.options
- * @param {object} [deps] injectable helpers: { today, fetch, aiClient, browser } for tests, and
+ * @param {{ mode: 'rules'|'ai', recordMode: 'auto'|'single', dateOrder: 'DMY'|'MDY', followLinks?: boolean }} request.options
+ * @param {object} [deps] injectable helpers: { today, fetch, lookup, now, sleep, aiClient, browser } for tests, and
  *   { signal }, which is aborted when the browser cancels (so AI requests stop too)
  */
 export async function runExtraction(request, deps = {}) {
@@ -86,12 +87,14 @@ export async function runExtraction(request, deps = {}) {
     deps,
     ai: aiMode ? startAi(deps) : null,
     browser: deps.browser ?? defaultBrowser,
+    followLinks: Boolean(options.followLinks),
   };
 
-  // 1. Read every input into documents. Links are downloaded side by side.
+  // 1. Read every input into documents. Links are downloaded side by side; the pages
+  //    they link to (when asked) come right after each one.
   const documents = [];
   for (const file of files) documents.push(...(await readFile(file, ctx)));
-  for (const fetched of await Promise.all(urls.map((url) => readUrl(url, ctx)))) documents.push(...fetched);
+  for (const fetched of await Promise.all(urls.map((url) => readLink(url, ctx)))) documents.push(...fetched);
   if (text.trim()) documents.push(...(await readPastedText(text, ctx)));
   documents.forEach((doc, i) => {
     doc.id = `d${i + 1}`;

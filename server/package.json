@@ -20,6 +20,7 @@
     "multer": "^2.5.0",
     "papaparse": "^5.7.1",
     "read-excel-file": "^9.3.20",
+    "robots-parser": "^3.1.2",
     "unpdf": "^2.2.3"
   },
   "devDependencies": {

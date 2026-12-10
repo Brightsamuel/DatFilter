@@ -182,6 +182,23 @@ function addLinks() {
           </button>
         </li>
       </ul>
+
+      <div class="form-row source-input__follow">
+        <label class="toggle">
+          <input
+            v-model="extraction.options.followLinks"
+            type="checkbox"
+            class="checkbox"
+            :aria-describedby="`${id}-follow-help`"
+          />
+          Also read the pages they link to (same site only)
+        </label>
+        <p :id="`${id}-follow-help`" class="help">
+          Up to {{ meta.limits.maxLinkedPages }} pages per link, one at a time, skipping pages the site asks robots
+          not to read.
+          <template v-if="extraction.options.mode === 'ai'">Every page read is sent to Claude and charged.</template>
+        </p>
+      </div>
     </div>
 
     <!-- A live region is read aloud when its content changes. It must already be on
